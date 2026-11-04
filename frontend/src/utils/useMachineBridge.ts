@@ -1,0 +1,243 @@
+import { useState, useEffect, useRef, useCallback } from 'react';
+
+export type TargetFormType =
+  | 'CORE_TESTING'
+  | 'SECONDARY_TESTING'
+  | 'PRIMARY_TESTING'
+  | 'FINAL_TESTING'
+  | 'PT_TESTING'
+  | 'ALL';
+
+export interface MachineReadingPayload {
+  type: 'MACHINE_READING';
+  source?: string;
+  profileId?: string;
+  profileName?: string;
+  targetForm: TargetFormType;
+  mappedFields: Record<string, string | number>;
+  timestamp?: string;
+  dataSource?: 'machine_auto' | 'manual';
+  metadata?: Record<string, any>;
+}
+
+interface UseMachineBridgeOptions {
+  targetForm: TargetFormType;
+  onReadingReceived?: (reading: MachineReadingPayload) => void;
+  wsUrl?: string;
+}
+
+interface Subscriber {
+  targetForm: TargetFormType;
+  onReading?: (reading: MachineReadingPayload) => void;
+  onStatusChange?: (status: {
+    isConnected: boolean;
+    activeProfile: string | null;
+    lastReadingTime: Date | null;
+  }) => void;
+}
+
+const STORAGE_KEY = 'advent_machine_bridge_autofill';
+const DEFAULT_WS_URL = 'ws://localhost:9876';
+
+/**
+ * Shared Singleton WebSocket Connection Manager.
+ * Ensures that all components in the active browser tab (e.g. sidebar status widget +
+ * core testing table) share a SINGLE active WebSocket connection, avoiding duplicate sockets.
+ */
+class BridgeConnectionManager {
+  private static instance: BridgeConnectionManager;
+  private ws: WebSocket | null = null;
+  private subscribers: Set<Subscriber> = new Set();
+  private isConnected: boolean = false;
+  private activeProfile: string | null = null;
+  private lastReadingTime: Date | null = null;
+  private reconnectTimer: any = null;
+  private wsUrl: string = DEFAULT_WS_URL;
+
+  static getInstance(): BridgeConnectionManager {
+    if (!BridgeConnectionManager.instance) {
+      BridgeConnectionManager.instance = new BridgeConnectionManager();
+    }
+    return BridgeConnectionManager.instance;
+  }
+
+  public subscribe(sub: Subscriber): () => void {
+    this.subscribers.add(sub);
+
+    // Immediately inform new subscriber of current connection state
+    sub.onStatusChange?.({
+      isConnected: this.isConnected,
+      activeProfile: this.activeProfile,
+      lastReadingTime: this.lastReadingTime,
+    });
+
+    if (!this.ws || this.ws.readyState === WebSocket.CLOSED) {
+      this.connect();
+    }
+
+    return () => {
+      this.subscribers.delete(sub);
+      if (this.subscribers.size === 0) {
+        this.disconnect();
+      }
+    };
+  }
+
+  private connect() {
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+
+    try {
+      this.ws = new WebSocket(this.wsUrl);
+
+      this.ws.onopen = () => {
+        this.isConnected = true;
+        this.notifyStatus();
+      };
+
+      this.ws.onclose = () => {
+        this.isConnected = false;
+        this.activeProfile = null;
+        this.notifyStatus();
+        this.ws = null;
+        if (this.subscribers.size > 0) {
+          clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = setTimeout(() => this.connect(), 5000);
+        }
+      };
+
+      this.ws.onerror = () => {
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+          try { this.ws.close(); } catch {}
+        }
+      };
+
+      this.ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          if (data && data.type === 'MACHINE_READING') {
+            const reading = data as MachineReadingPayload;
+            if (reading.profileName) {
+              this.activeProfile = reading.profileName;
+            }
+            this.lastReadingTime = new Date();
+            this.notifyStatus();
+            this.notifyReading(reading);
+          }
+        } catch {
+          // Ignore non-JSON or unrelated messages
+        }
+      };
+    } catch {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = setTimeout(() => this.connect(), 10000);
+    }
+  }
+
+  private disconnect() {
+    clearTimeout(this.reconnectTimer);
+    if (this.ws) {
+      try { this.ws.close(); } catch {}
+      this.ws = null;
+    }
+    this.isConnected = false;
+    this.activeProfile = null;
+  }
+
+  private notifyStatus() {
+    const status = {
+      isConnected: this.isConnected,
+      activeProfile: this.activeProfile,
+      lastReadingTime: this.lastReadingTime,
+    };
+    this.subscribers.forEach((sub) => sub.onStatusChange?.(status));
+  }
+
+  private notifyReading(reading: MachineReadingPayload) {
+    const secStages = ['SECONDARY_TESTING', 'PRIMARY_TESTING', 'FINAL_TESTING'];
+    this.subscribers.forEach((sub) => {
+      const isMatch =
+        sub.targetForm === 'ALL' ||
+        reading.targetForm === 'ALL' ||
+        reading.targetForm === sub.targetForm ||
+        (secStages.includes(sub.targetForm) && secStages.includes(reading.targetForm));
+
+      if (isMatch && sub.onReading) {
+        sub.onReading(reading);
+      }
+    });
+  }
+
+  public getStatus() {
+    return {
+      isConnected: this.isConnected,
+      activeProfile: this.activeProfile,
+      lastReadingTime: this.lastReadingTime,
+    };
+  }
+}
+
+/**
+ * Hook to connect to the local standalone Advent Machine Link Studio (ws://localhost:9876).
+ * Uses a singleton connection so all components on the page share exactly 1 WebSocket.
+ * Safely fails and remains dormant if the bridge is not running.
+ * Zero impact on normal manual operations.
+ */
+export function useMachineBridge({
+  targetForm,
+  onReadingReceived,
+}: UseMachineBridgeOptions) {
+  const manager = BridgeConnectionManager.getInstance();
+  const initial = manager.getStatus();
+
+  const [isConnected, setIsConnected] = useState<boolean>(initial.isConnected);
+  const [activeProfile, setActiveProfile] = useState<string | null>(initial.activeProfile);
+  const [lastReadingTime, setLastReadingTime] = useState<Date | null>(initial.lastReadingTime);
+  const [autoFillEnabled, setAutoFillEnabledState] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      return saved !== null ? saved === 'true' : true;
+    } catch {
+      return true;
+    }
+  });
+
+  const onReadingRef = useRef(onReadingReceived);
+  onReadingRef.current = onReadingReceived;
+
+  const setAutoFillEnabled = useCallback((enabled: boolean) => {
+    setAutoFillEnabledState(enabled);
+    try {
+      localStorage.setItem(STORAGE_KEY, String(enabled));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    const subscriber: Subscriber = {
+      targetForm,
+      onReading: (reading) => {
+        if (autoFillEnabled && onReadingRef.current) {
+          onReadingRef.current(reading);
+        }
+      },
+      onStatusChange: (status) => {
+        setIsConnected(status.isConnected);
+        setActiveProfile(status.activeProfile);
+        setLastReadingTime(status.lastReadingTime);
+      },
+    };
+
+    return manager.subscribe(subscriber);
+  }, [targetForm, autoFillEnabled]);
+
+  return {
+    isConnected,
+    activeProfile,
+    lastReadingTime,
+    autoFillEnabled,
+    setAutoFillEnabled,
+  };
+}

@@ -1,5 +1,5 @@
 import axios from "axios";
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -21,7 +21,8 @@ import {
   secondaryReportPrintStyles,
   ReportSpecBox,
 } from './SecondaryReportPrintLayout';
-
+import { useMachineBridge, MachineReadingPayload } from '@/utils/useMachineBridge';
+import { MachineBridgeStatus } from '../common/MachineBridgeStatus';
 
 interface SecondaryMeteringReportProps {
   transformer: Transformer;
@@ -445,6 +446,74 @@ export function SecondaryMeteringReport({
     );
   };
 
+  // --- Machine Link Studio Integration ---
+  const handleSecondaryMachineReading = useCallback((payload: MachineReadingPayload) => {
+    if (readOnly) return;
+    const mapped = payload.mappedFields || {};
+    if (Object.keys(mapped).length === 0) return;
+
+    setTestResults(prev => {
+      const updated = [...prev];
+      if (updated.length === 0) return prev;
+
+      let ratioIdx = 0;
+      if (payload.metadata?.ratioIdx !== undefined) {
+        ratioIdx = Math.min(Number(payload.metadata.ratioIdx), updated.length - 1);
+      }
+
+      const ratioBlock = { ...updated[ratioIdx] };
+      const updatedRows = [...(ratioBlock.rows || [])];
+      if (updatedRows.length === 0) return prev;
+
+      let targetRowIdx = 0;
+      if (payload.metadata?.rowIndex !== undefined) {
+        targetRowIdx = Math.min(Number(payload.metadata.rowIndex), updatedRows.length - 1);
+      } else {
+        const firstUnfilled = updatedRows.findIndex(r => !r.r100 || !r.p100 || !r.r25 || !r.p25);
+        if (firstUnfilled !== -1) targetRowIdx = firstUnfilled;
+      }
+
+      const row = { ...updatedRows[targetRowIdx] };
+
+      if (mapped.r100 !== undefined) row.r100 = String(mapped.r100);
+      else if (mapped.ratioError !== undefined) row.r100 = String(mapped.ratioError);
+
+      if (mapped.p100 !== undefined) row.p100 = String(mapped.p100);
+      else if (mapped.phaseError !== undefined) row.p100 = String(mapped.phaseError);
+
+      if (mapped.r25 !== undefined) row.r25 = String(mapped.r25);
+      if (mapped.p25 !== undefined) row.p25 = String(mapped.p25);
+
+      const v100 = validateMeteringUI(accuracyClass, row.current, row.r100, row.p100, dbLimits);
+      row.r100_r_pass = v100.rPass;
+      row.r100_p_pass = v100.pPass;
+      row.r100_reason = v100.reason;
+
+      const v25 = validateMeteringUI(accuracyClass, row.current, row.r25, row.p25, dbLimits);
+      row.r25_r_pass = v25.rPass;
+      row.r25_p_pass = v25.pPass;
+      row.r25_reason = v25.reason;
+
+      updatedRows[targetRowIdx] = row;
+      ratioBlock.rows = updatedRows;
+      updated[ratioIdx] = ratioBlock;
+      return updated;
+    });
+
+    toast.success(`Secondary test readings auto-filled from ${payload.profileName || 'Machine'}`);
+  }, [readOnly, accuracyClass, dbLimits]);
+
+  const {
+    isConnected: isMachineConnected,
+    activeProfile: machineProfile,
+    lastReadingTime: machineLastReading,
+    autoFillEnabled: machineAutoFill,
+    setAutoFillEnabled: setMachineAutoFill,
+  } = useMachineBridge({
+    targetForm: 'SECONDARY_TESTING',
+    onReadingReceived: handleSecondaryMachineReading,
+  });
+
   const handleDatabaseSave = async (isApprove: boolean = false) => {
     if (readOnly) return;
     setSaving(true);
@@ -686,7 +755,14 @@ export function SecondaryMeteringReport({
                 </Button>
               )}
             </div>
-            <div className="flex gap-2">
+            <div className="flex gap-2 items-center">
+              <MachineBridgeStatus
+                isConnected={isMachineConnected}
+                activeProfile={machineProfile}
+                autoFillEnabled={machineAutoFill}
+                onToggleAutoFill={setMachineAutoFill}
+                lastReadingTime={machineLastReading}
+              />
               {stage === 'secondary' && !readOnly && hasAnyFailures && (
                 <Button
                   onClick={handleOpenReplaceModal}

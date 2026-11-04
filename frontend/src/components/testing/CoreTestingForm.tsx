@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useReactToPrint } from 'react-to-print';
 // Forcing fresh state reload for activeRowsRef
 import { Card } from '../ui/card';
@@ -45,7 +45,11 @@ import { CoreReportPrint } from './CoreReportPrint';
 import { getSafeOrderId, getSafeClientName, getSafeBatchId } from '../../utils/orderUtils';
 import axios from '@/utils/axiosConfig';
 import { useCTTimer } from '../../utils/useCTTimer';
-import { CTTimerBadge } from '../tester/CTTimerBadge';interface CoreTestingFormProps {
+import { CTTimerBadge } from '../tester/CTTimerBadge';
+import { useMachineBridge, MachineReadingPayload } from '../../utils/useMachineBridge';
+import { MachineBridgeStatus } from '../common/MachineBridgeStatus';
+
+interface CoreTestingFormProps {
   order: CoreTestingOrder;
   coreType: 'Metering' | 'PS' | 'Protection';
   onBack: () => void;
@@ -1407,6 +1411,148 @@ export function CoreTestingForm({
     onBack();
   };
 
+  // --- Machine Link Studio Integration ---
+  const [focusedRowIndex, setFocusedRowIndex] = useState<number | null>(null);
+
+  const handleMachineReading = useCallback((payload: MachineReadingPayload) => {
+    if (isReadOnly) return;
+    const currentRows = activeRowsRef.current && activeRowsRef.current.length > 0 ? activeRowsRef.current : rows;
+    if (!currentRows || currentRows.length === 0) return;
+
+    // 1. Determine target row
+    let targetIndex: number = -1;
+
+    // Check if machine payload specifies an explicit core ID (e.g. from barcode or machine output)
+    const explicitCoreId = payload.mappedFields?.['internalCoreNo'] || payload.mappedFields?.['coreId'] || payload.metadata?.['coreId'];
+    if (explicitCoreId) {
+      const cleanTarget = String(explicitCoreId).trim().toLowerCase();
+      const matchIdx = currentRows.findIndex(r =>
+        (r.internalCoreNo && r.internalCoreNo.trim().toLowerCase() === cleanTarget) ||
+        (r.coreVendorNo && r.coreVendorNo.trim().toLowerCase() === cleanTarget)
+      );
+      if (matchIdx !== -1) {
+        const matchRow = currentRows[matchIdx];
+        if (matchRow && !isRowLocked(matchRow)) {
+          targetIndex = matchIdx;
+        }
+      }
+    }
+
+    // If no explicit core match, check focused row
+    if (targetIndex === -1 && focusedRowIndex !== null && focusedRowIndex >= 0 && focusedRowIndex < currentRows.length) {
+      const focusedRow = currentRows[focusedRowIndex];
+      if (focusedRow && !isRowLocked(focusedRow)) {
+        targetIndex = focusedRowIndex;
+      }
+    }
+
+    // If focused row is locked or none focused, find first unlocked row that is not completed
+    if (targetIndex === -1) {
+      targetIndex = currentRows.findIndex(r => !isRowLocked(r) && (!r.remark || (r.remark !== 'P' && r.remark !== 'F' && r.remark !== 'PRE_TESTED')));
+    }
+
+    // Fallback to first unlocked row if any
+    if (targetIndex === -1) {
+      targetIndex = currentRows.findIndex(r => !isRowLocked(r));
+    }
+
+    if (targetIndex === -1) {
+      toast.info("Machine reading received, but all rows in this form are locked or completed.");
+      return;
+    }
+
+    const updatedRows = [...currentRows];
+    const currentRow = updatedRows[targetIndex];
+    if (!currentRow) return;
+    const targetRow: CoreTestRow = { ...currentRow };
+    const mapped = payload.mappedFields || {};
+
+    // Map dynamicValues
+    const columns = isProtectionCore ? protectionBColumns : (isPSCore ? psBColumns : bsatColumns);
+    const newDynValues = { ...(targetRow.dynamicValues || {}) };
+
+    // Find any single-reading candidate (for PS Core, single-column Protection, or single value test set)
+    const singleVal =
+      mapped['singleValue'] !== undefined && mapped['singleValue'] !== '' ? mapped['singleValue'] :
+      mapped['value'] !== undefined && mapped['value'] !== '' ? mapped['value'] :
+      mapped['iex'] !== undefined && mapped['iex'] !== '' ? mapped['iex'] :
+      mapped['reading'] !== undefined && mapped['reading'] !== '' ? mapped['reading'] :
+      mapped['current'] !== undefined && mapped['current'] !== '' ? mapped['current'] :
+      mapped['1'] !== undefined && mapped['1'] !== '' ? mapped['1'] :
+      undefined;
+
+    columns.forEach((col, idx) => {
+      // 1. Check direct col id
+      if (mapped[col.id] !== undefined && mapped[col.id] !== '') {
+        newDynValues[col.id] = String(mapped[col.id]);
+      }
+      // 2. Check by bsatValue (e.g. 1000 -> value1000)
+      const valKey = `value${col.bsatValue}`;
+      if (mapped[valKey] !== undefined && mapped[valKey] !== '') {
+        newDynValues[col.id] = String(mapped[valKey]);
+      } else if (mapped[col.bsatValue] !== undefined && mapped[col.bsatValue] !== '') {
+        newDynValues[col.id] = String(mapped[col.bsatValue]);
+      }
+
+      // 3. For single-column tests (PS Core, Protection) or first column fallback:
+      if ((columns.length === 1 || idx === 0) && singleVal !== undefined) {
+        if (!newDynValues[col.id]) {
+          newDynValues[col.id] = String(singleVal);
+        }
+      }
+    });
+
+    // Also copy standard keys if present in mapped
+    if (singleVal !== undefined) {
+      targetRow.singleValue = String(singleVal);
+    }
+    if (mapped['value1000'] !== undefined && mapped['value1000'] !== '') {
+      targetRow.value1000 = String(mapped['value1000']);
+    }
+    if (mapped['value3000'] !== undefined && mapped['value3000'] !== '') {
+      targetRow.value3000 = String(mapped['value3000']);
+    }
+    if (mapped['value5000'] !== undefined && mapped['value5000'] !== '') {
+      targetRow.value5000 = String(mapped['value5000']);
+    }
+    if (mapped['value7000'] !== undefined && mapped['value7000'] !== '') {
+      targetRow.value7000 = String(mapped['value7000']);
+    }
+
+    targetRow.dynamicValues = newDynValues;
+    targetRow.remark = calculateRemark(targetRow);
+
+    updatedRows[targetIndex] = targetRow;
+    setRows(updatedRows);
+    activeRowsRef.current = updatedRows;
+
+    if (isPreTest && batchData?.batchId) {
+      debouncedSaveRow(targetRow, targetIndex);
+    }
+
+    const coreLabel = targetRow.internalCoreNo || `Row #${targetIndex + 1}`;
+    toast.success(`Core ${coreLabel} auto-filled from ${payload.profileName || 'Machine'}`);
+
+    // Advance focus to next available row
+    if (targetIndex + 1 < updatedRows.length) {
+      const nextRow = updatedRows[targetIndex + 1];
+      if (nextRow && !isRowLocked(nextRow)) {
+        setFocusedRowIndex(targetIndex + 1);
+      }
+    }
+  }, [isReadOnly, isProtectionCore, isPSCore, protectionBColumns, psBColumns, bsatColumns, isPreTest, batchData, focusedRowIndex, rows]);
+
+  const {
+    isConnected: isMachineConnected,
+    activeProfile: machineProfile,
+    lastReadingTime: machineLastReading,
+    autoFillEnabled: machineAutoFill,
+    setAutoFillEnabled: setMachineAutoFill,
+  } = useMachineBridge({
+    targetForm: 'CORE_TESTING',
+    onReadingReceived: handleMachineReading,
+  });
+
   const handleDiscardCore = async (index: number) => {
     if (!isPreTest || !batchData?.batchId) return;
     const row = rows[index];
@@ -2187,7 +2333,14 @@ export function CoreTestingForm({
               <span>{order.clientName}</span>
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 items-center">
+            <MachineBridgeStatus
+              isConnected={isMachineConnected}
+              activeProfile={machineProfile}
+              autoFillEnabled={machineAutoFill}
+              onToggleAutoFill={setMachineAutoFill}
+              lastReadingTime={machineLastReading}
+            />
             {protectionConfigured && (
               <Button
                 variant="outline"
@@ -2452,7 +2605,10 @@ export function CoreTestingForm({
                         <Input
                           value={String(row.dynamicValues[column.id] || '')}
                           onKeyDown={handleTableGridKeyDown}
-                          onFocus={handleInputFocus}
+                          onFocus={(e) => {
+                            handleInputFocus(e);
+                            setFocusedRowIndex(index);
+                          }}
                           onChange={(e) => {
                             const filtered = e.target.value.replace(/[^0-9+\-.]/g, '');
                             handleRowChange(index, 'dynamicValues', { ...row.dynamicValues, [column.id]: filtered });
@@ -2911,7 +3067,14 @@ export function CoreTestingForm({
               <span>{order.clientName}</span>
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 items-center">
+            <MachineBridgeStatus
+              isConnected={isMachineConnected}
+              activeProfile={machineProfile}
+              autoFillEnabled={machineAutoFill}
+              onToggleAutoFill={setMachineAutoFill}
+              lastReadingTime={machineLastReading}
+            />
             {psConfigured && (
               <Button
                 variant="outline"
@@ -3176,7 +3339,10 @@ export function CoreTestingForm({
                           value={String(row.dynamicValues[column.id] || '')}
                           disabled={isReadOnly || isRowLocked(row)}
                           onKeyDown={handleTableGridKeyDown}
-                          onFocus={handleInputFocus}
+                          onFocus={(e) => {
+                            handleInputFocus(e);
+                            setFocusedRowIndex(index);
+                          }}
                           onChange={(e) => {
                             const filtered = e.target.value.replace(/[^0-9+\-.]/g, '');
                             handleRowChange(index, 'dynamicValues', { ...row.dynamicValues, [column.id]: filtered });
@@ -3632,7 +3798,14 @@ export function CoreTestingForm({
             <span>{order.clientName}</span>
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 items-center">
+          <MachineBridgeStatus
+            isConnected={isMachineConnected}
+            activeProfile={machineProfile}
+            autoFillEnabled={machineAutoFill}
+            onToggleAutoFill={setMachineAutoFill}
+            lastReadingTime={machineLastReading}
+          />
           {!isPSCore && !isProtectionCore && meteringConfigured && (
             <Button
               variant="outline"
@@ -3933,7 +4106,10 @@ export function CoreTestingForm({
                         <Input
                           value={String(row.dynamicValues?.[column.id] || '')}
                           onKeyDown={handleTableGridKeyDown}
-                          onFocus={handleInputFocus}
+                          onFocus={(e) => {
+                            handleInputFocus(e);
+                            setFocusedRowIndex(index);
+                          }}
                           onChange={(e) => {
                             const filtered = e.target.value.replace(/[^0-9+\-.]/g, '');
                             handleRowChange(index, 'dynamicValues', { ...(row.dynamicValues || {}), [column.id]: filtered });

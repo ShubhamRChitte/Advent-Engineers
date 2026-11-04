@@ -575,6 +575,8 @@ import {
   secondaryReportPrintStyles,
   ReportSpecBox,
 } from './SecondaryReportPrintLayout';
+import { useMachineBridge, MachineReadingPayload } from '@/utils/useMachineBridge';
+import { MachineBridgeStatus } from '../common/MachineBridgeStatus';
 
 const renderVal = (v: any) => (v === null || v === undefined || String(v).trim() === '') ? 'Not recorded' : String(v);
 
@@ -1117,6 +1119,52 @@ export function SecondaryPSReport({
     setPsData(updated);
   };
 
+  // --- Machine Link Studio Integration ---
+  const handlePSMachineReading = React.useCallback((payload: MachineReadingPayload) => {
+    if (readOnly) return;
+    const mapped = payload.mappedFields || {};
+    if (Object.keys(mapped).length === 0) return;
+
+    setPsData(prev => {
+      const updated = [...prev];
+      if (updated.length === 0) return prev;
+
+      let ratioIdx = 0;
+      if (payload.metadata?.ratioIdx !== undefined) {
+        ratioIdx = Math.min(Number(payload.metadata.ratioIdx), updated.length - 1);
+      }
+
+      const row = { ...updated[ratioIdx] };
+
+      if (mapped.turnRatioError !== undefined) row.turnRatioError = String(mapped.turnRatioError);
+      else if (mapped.ratioError !== undefined) row.turnRatioError = String(mapped.ratioError);
+
+      if (mapped.resistance !== undefined) row.resistance = String(mapped.resistance);
+      if (mapped.vk !== undefined) row.vk = String(mapped.vk);
+      if (mapped.vkVal !== undefined) row.vkVal = String(mapped.vkVal);
+      if (mapped.iexVk !== undefined) row.iexVk = String(mapped.iexVk);
+      if (mapped.iex11Vk !== undefined) row.iex11Vk = String(mapped.iex11Vk);
+
+      updated[ratioIdx] = row;
+      return updated;
+    });
+
+    toast.success(`PS core readings auto-filled from ${payload.profileName || 'Machine'}`);
+  }, [readOnly]);
+
+  const bridgeTarget = stage === 'primary' ? 'PRIMARY_TESTING' : stage === 'final' ? 'FINAL_TESTING' : 'SECONDARY_TESTING';
+
+  const {
+    isConnected: isMachineConnected,
+    activeProfile: machineProfile,
+    lastReadingTime: machineLastReading,
+    autoFillEnabled: machineAutoFill,
+    setAutoFillEnabled: setMachineAutoFill,
+  } = useMachineBridge({
+    targetForm: bridgeTarget as any,
+    onReadingReceived: handlePSMachineReading,
+  });
+
   const areAllReadingsFilled = () => {
     return psData.every(row => 
       row.turnRatioError !== null && row.turnRatioError !== undefined && String(row.turnRatioError).trim() !== '' &&
@@ -1580,6 +1628,13 @@ export function SecondaryPSReport({
                   {(stage === 'primary' || stage === 'final') ? 'Next' : 'Next Core'} <ChevronRight className="w-4 h-4" />
                 </Button>
               )}
+              <MachineBridgeStatus
+                isConnected={isMachineConnected}
+                activeProfile={machineProfile}
+                lastReadingTime={machineLastReading}
+                autoFillEnabled={machineAutoFill}
+                onToggleAutoFill={setMachineAutoFill}
+              />
               <Button variant="outline" size="sm" onClick={handlePrint} className="gap-2"><Printer className="w-4 h-4" /> Print</Button>
             </div>
           </div>

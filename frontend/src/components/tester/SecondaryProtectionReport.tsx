@@ -21,6 +21,8 @@ import {
   secondaryReportPrintStyles,
   ReportSpecBox,
 } from './SecondaryReportPrintLayout';
+import { useMachineBridge, MachineReadingPayload } from '@/utils/useMachineBridge';
+import { MachineBridgeStatus } from '../common/MachineBridgeStatus';
 
 const renderVal = (v: any) => (v === null || v === undefined || String(v).trim() === '') ? 'Not recorded' : String(v);
 
@@ -683,6 +685,79 @@ export function SecondaryProtectionReport({
 
 
 
+  // --- Machine Link Studio Integration ---
+  const handleProtectionMachineReading = React.useCallback((payload: MachineReadingPayload) => {
+    if (readOnly) return;
+    const mapped = payload.mappedFields || {};
+    if (Object.keys(mapped).length === 0) return;
+
+    setTestResults(prev => {
+      const updated = [...prev];
+      if (updated.length === 0) return prev;
+
+      let ratioIdx = 0;
+      if (payload.metadata?.ratioIdx !== undefined) {
+        ratioIdx = Math.min(Number(payload.metadata.ratioIdx), updated.length - 1);
+      }
+
+      const row = { ...updated[ratioIdx] };
+
+      if (mapped.ratioError100 !== undefined) row.ratioError100 = String(mapped.ratioError100);
+      else if (mapped.ratioError !== undefined) row.ratioError100 = String(mapped.ratioError);
+
+      if (mapped.phaseError !== undefined) row.phaseError = String(mapped.phaseError);
+      if (mapped.resistance !== undefined) row.resistance = String(mapped.resistance);
+      if (mapped.alf !== undefined) row.alf = String(mapped.alf);
+      if (mapped.secondaryLimitingVoltage !== undefined) row.secondaryLimitingVoltage = String(mapped.secondaryLimitingVoltage);
+      if (mapped.excitationCurrent !== undefined) row.excitationCurrent = String(mapped.excitationCurrent);
+      if (mapped.compositeError !== undefined) row.compositeError = String(mapped.compositeError);
+
+      const burdenVal = getBurdenValue();
+      const ratedSec = parseRatedCurrent(row.ratio);
+      const resVal = parseFloat(row.resistance || '0');
+      const alfVal = parseFloat(row.alf || '0');
+      const iexVal = parseFloat(row.excitationCurrent || '0');
+
+      if (!mapped.secondaryLimitingVoltage && !isNaN(resVal) && !isNaN(alfVal) && ratedSec > 0) {
+        const calculatedSLV = alfVal * (((burdenVal / (ratedSec * ratedSec)) || 0) + resVal) * ratedSec;
+        row.secondaryLimitingVoltage = calculatedSLV.toFixed(2);
+      }
+
+      if (!mapped.compositeError && !isNaN(alfVal) && !isNaN(iexVal) && ratedSec > 0 && alfVal > 0) {
+        const compErr = (100 * (iexVal / (alfVal * ratedSec)));
+        row.compositeError = compErr.toFixed(3) + '%';
+      }
+
+      const validation = validateProtectionUI(
+        protectionClass,
+        row.ratioError100,
+        row.phaseError,
+        row.compositeError,
+        dbLimits
+      );
+      row.isPass = validation.isPass;
+      row.reason = validation.reason;
+
+      updated[ratioIdx] = row;
+      return updated;
+    });
+
+    toast.success(`Protection readings auto-filled from ${payload.profileName || 'Machine'}`);
+  }, [readOnly, protectionClass, dbLimits, propOrder, transformer]);
+
+  const bridgeTarget = stage === 'primary' ? 'PRIMARY_TESTING' : stage === 'final' ? 'FINAL_TESTING' : 'SECONDARY_TESTING';
+
+  const {
+    isConnected: isMachineConnected,
+    activeProfile: machineProfile,
+    lastReadingTime: machineLastReading,
+    autoFillEnabled: machineAutoFill,
+    setAutoFillEnabled: setMachineAutoFill,
+  } = useMachineBridge({
+    targetForm: bridgeTarget as any,
+    onReadingReceived: handleProtectionMachineReading,
+  });
+
   const areAllReadingsFilled = () => {
     return testResults.every(row => 
       row.ratioError100 !== null && row.ratioError100 !== undefined && String(row.ratioError100).trim() !== '' &&
@@ -1156,6 +1231,13 @@ export function SecondaryProtectionReport({
                   <AlertTriangle className="w-4 h-4" /> Add to Failed Transformer
                 </Button>
               )}
+              <MachineBridgeStatus
+                isConnected={isMachineConnected}
+                activeProfile={machineProfile}
+                lastReadingTime={machineLastReading}
+                autoFillEnabled={machineAutoFill}
+                onToggleAutoFill={setMachineAutoFill}
+              />
               <Button variant="outline" size="sm" onClick={handlePrint} className="gap-2">
                 <Printer className="w-4 h-4" /> Print
               </Button>

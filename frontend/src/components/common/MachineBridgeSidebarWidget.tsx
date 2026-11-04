@@ -1,0 +1,92 @@
+import React from 'react';
+import { useMachineBridge } from '@/utils/useMachineBridge';
+import { Radio, CheckCircle2 } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+
+export function MachineBridgeSidebarWidget() {
+  const { isConnected, activeProfile, lastReadingTime, autoFillEnabled, setAutoFillEnabled } = useMachineBridge({
+    targetForm: 'ALL',
+  });
+
+  return (
+    <TooltipProvider>
+      <Tooltip delayDuration={300}>
+        <TooltipTrigger asChild>
+          <div
+            className={`w-full p-3 rounded-xl border transition-all text-xs select-none ${
+              isConnected
+                ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950 shadow-xs'
+                : 'bg-slate-50 border-slate-200 text-slate-600'
+            }`}
+          >
+            {/* Top row: Status dot + Title + Port */}
+            <div className="flex items-center justify-between gap-1.5 mb-1.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="relative flex h-2.5 w-2.5 shrink-0">
+                  {isConnected && (
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                  )}
+                  <span
+                    className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
+                      isConnected ? 'bg-emerald-500' : 'bg-slate-400'
+                    }`}
+                  />
+                </span>
+                <span className="font-bold text-slate-900 truncate tracking-tight">
+                  {isConnected ? 'Bridge Online' : 'Bridge Offline'}
+                </span>
+              </div>
+              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/90 border border-slate-200/80 text-slate-600 font-semibold shrink-0">
+                :9876
+              </span>
+            </div>
+
+            {/* Bottom row: Profile/Subtext + Toggle */}
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/60">
+              <span
+                className="text-[11px] text-slate-600 truncate font-medium flex-1"
+                title={isConnected ? (activeProfile || 'Ready for test readings') : 'Manual keyboard entry active'}
+              >
+                {isConnected
+                  ? activeProfile ? activeProfile : 'Ready for readings'
+                  : 'Manual entry active'}
+              </span>
+              {isConnected && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setAutoFillEnabled(!autoFillEnabled);
+                  }}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 transition-colors ${
+                    autoFillEnabled
+                      ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-2xs'
+                      : 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                  }`}
+                  title={autoFillEnabled ? 'Auto-injection active' : 'Auto-injection paused'}
+                >
+                  {autoFillEnabled ? 'AUTO ON' : 'PAUSED'}
+                </button>
+              )}
+            </div>
+          </div>
+        </TooltipTrigger>
+        <TooltipContent side="right" className="max-w-xs text-xs">
+          <p className="font-semibold text-slate-900">
+            {isConnected ? 'Hardware Bridge Connected' : 'Hardware Bridge Offline'}
+          </p>
+          <p className="text-slate-600 mt-0.5">
+            {isConnected
+              ? 'Transformer testing machines (RS-232, USB, Modbus TCP, Socket) stream directly into test forms.'
+              : 'Launch "Advent Machine Link Studio" on this PC to enable automated machine reading capture. Manual keyboard entry is fully available.'}
+          </p>
+          {lastReadingTime && (
+            <p className="text-[10px] text-slate-400 mt-1">
+              Last reading received: {lastReadingTime.toLocaleTimeString()}
+            </p>
+          )}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
