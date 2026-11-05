@@ -18,8 +18,8 @@ export function EntrySidebar({ activeView, setActiveView }: EntrySidebarProps) {
   ];
 
   return (
-    <aside className="w-64 bg-white border-r border-gray-200 flex flex-col shadow-sm">
-      <div className="p-6 border-b border-gray-200">
+    <aside className="w-64 h-full bg-white border-r border-gray-200 flex flex-col shadow-sm">
+      <div className="app-sidebar-brand border-b border-gray-200">
         <ImageWithFallback 
           src={logoImage} 
           alt="Advent Engineers"
@@ -35,6 +35,8 @@ export function EntrySidebar({ activeView, setActiveView }: EntrySidebarProps) {
           return (
             <button
               key={item.id}
+              aria-label={item.label}
+              title={item.label}
               onClick={() => setActiveView(item.id)}
               className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${
                 isActive

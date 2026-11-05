@@ -312,7 +312,7 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
   }
 
   return (
-    <div className="space-y-6">
+    <div className="app-orders-list space-y-6 min-w-0">
       <div className="flex items-center justify-between">
         <div>
           <h2>Orders List</h2>
@@ -320,7 +320,7 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="app-order-stats grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card className="p-4 bg-gradient-to-br from-blue-50 to-blue-100 border-blue-300">
           <p className="text-sm text-gray-600">All Orders</p>
           <p className="text-2xl font-bold text-blue-700 mt-1">{statusCounts.all}</p>
@@ -339,7 +339,7 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
         </Card>
       </div>
 
-      <div className="flex gap-4">
+      <div className="app-order-controls flex gap-4">
         <div className="flex-1 relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
           <Input
@@ -349,7 +349,7 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
             onChange={(e) => setSearchQuery(e.target.value)}
           />
         </div>
-        <div className="flex gap-2">
+        <div className="app-order-filter-buttons flex gap-2">
           {['all', 'In Testing', 'Completed'].map((status) => (
             <Button
               key={status}
@@ -364,8 +364,8 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
         </div>
       </div>
 
-      <div className="space-y-4 overflow-x-auto pb-4">
-        <div className="min-w-[1200px]">
+      <div className="app-orders-cards space-y-4 pb-4 min-w-0">
+        <div className="min-w-0">
           {isLoading && page === 0 ? (
             <div className="space-y-4 animate-pulse pt-4">
               {[1, 2, 3, 4].map(i => (
@@ -375,7 +375,7 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
           ) : (
             <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
               <div className="mb-4">
-                <TabsList className="bg-gray-100 p-1 rounded-lg">
+                <TabsList className="app-orders-tab-list bg-gray-100 p-1 rounded-lg">
                   <TabsTrigger value="all" className={`rounded-md px-4 py-2 transition-all ${activeTab === 'all' ? 'bg-white text-blue-700 shadow flex-1' : 'text-gray-500 hover:text-gray-800'}`}>All Types</TabsTrigger>
                   <TabsTrigger value="pt" className={`rounded-md px-4 py-2 transition-all ${activeTab === 'pt' ? 'bg-white text-blue-700 shadow flex-1' : 'text-gray-500 hover:text-gray-800'}`}>PT Orders</TabsTrigger>
                   <TabsTrigger value="ct" className={`rounded-md px-4 py-2 transition-all ${activeTab === 'ct' ? 'bg-white text-blue-700 shadow flex-1' : 'text-gray-500 hover:text-gray-800'}`}>CT Orders</TabsTrigger>
@@ -397,24 +397,24 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
                           className={`overflow-hidden transition-all duration-300 ${isPending ? 'border-l-4 border-l-yellow-400' : ''} ${isHighlighted ? 'animate-highlight-flash shadow-lg ring-2 ring-blue-500' : ''}`}
                         >
                           <div className="p-4 bg-white hover:bg-gray-50 transition-colors">
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-6 flex-1">
-                                <div className="min-w-[150px]">
+                            <div className="app-order-card-row">
+                              <div className="app-order-summary">
+                                <div className="app-order-field">
                                   <p className="text-xs text-gray-500 mb-1">Order ID</p>
                                   <p className="font-mono text-sm font-medium">{order.orderId}</p>
                                 </div>
 
-                                <div className="flex items-center gap-2 min-w-[200px]">
+                                <div className="app-order-field app-order-client flex items-center gap-2">
                                   <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center flex-shrink-0">
                                     <User className="w-4 h-4 text-blue-600" />
                                   </div>
-                                  <div>
+                                  <div className="min-w-0">
                                     <p className="text-xs text-gray-500">Client</p>
                                     <p className="font-medium text-sm truncate max-w-[180px]" title={order.clientName}>{order.clientName}</p>
                                   </div>
                                 </div>
 
-                                <div className="flex-1 min-w-[180px]">
+                                <div className="app-order-field app-order-transformer">
                                   <p className="text-xs text-gray-500 mb-1">Transformer</p>
                                   <p className="font-medium">
                                     {order.transformerName === 'Custom Transformer' ? order.transformerType : order.transformerName}
@@ -424,7 +424,7 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
                                   )}
                                 </div>
 
-                                <div className="min-w-[80px]">
+                                <div className="app-order-field">
                                   <p className="text-xs text-gray-500 mb-1">Qty</p>
                                   <div className="flex items-center gap-1">
                                     <Package className="w-4 h-4 text-gray-400" />
@@ -432,7 +432,7 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
                                   </div>
                                 </div>
 
-                                <div className="min-w-[120px]">
+                                <div className="app-order-field">
                                   <p className="text-xs text-gray-500 mb-1">Order Date</p>
                                   <div className="flex items-center gap-1">
                                     <Calendar className="w-4 h-4 text-gray-400" />
@@ -440,18 +440,18 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
                                   </div>
                                 </div>
 
-                                <div className="flex flex-col gap-2 min-w-[140px]">
+                                <div className="app-order-field app-order-status flex flex-col gap-2">
                                   <Badge className={`w-fit ${getStatusColor(order.status)}`}>
                                     {getMappedStatus(order.status, order.transformerType)}
                                   </Badge>
                                 </div>
                               </div>
 
-                              <div className="flex gap-2 min-w-[140px] justify-end">
+                              <div className="app-order-actions flex gap-2 justify-end">
                                 {isPending && (!userRole || userRole === 'admin') && (
                                   <Button
                                     size="sm"
-                                    className="bg-green-600 hover:bg-green-700 w-full"
+                                    className="app-order-approve bg-green-600 hover:bg-green-700"
                                     onClick={(e) => handleApprove(order._id, e)}
                                   >
                                     <CheckCircle className="w-4 h-4 mr-2" />
@@ -459,7 +459,7 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
                                   </Button>
                                 )}
 
-                                <div className="flex gap-2">
+                                <div className="app-order-action-buttons flex gap-2">
                                   <Button
                                     variant="ghost"
                                     size="sm"
@@ -511,7 +511,7 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
                           </div>
 
                           {isExpanded && (
-                            <div className="border-t border-gray-200 p-6 bg-gray-50">
+                            <div className="app-order-expansion border-t border-gray-200 p-6 bg-gray-50">
                               <OrderStatusTracker
                                 currentStage={order.currentStage as any}
                                 orderDate={order.createdAt}

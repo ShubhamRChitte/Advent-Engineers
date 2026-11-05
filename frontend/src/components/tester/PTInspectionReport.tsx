@@ -261,6 +261,7 @@ const E = ({ value, onChange, className = '', isReadOnly }: EProps) =>
     <span>{value || '—'}</span>
   ) : (
     <input
+      inputMode="decimal"
       className={`pit-input ${className}`}
       value={value}
       onChange={e => onChange(e.target.value)}

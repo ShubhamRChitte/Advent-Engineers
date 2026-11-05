@@ -21,6 +21,7 @@ import { DelayTrackerPage } from './DelayTrackerPage';
 import { FailedTransformersSection } from '../tester/FailedTransformersSection';
 import { DataCleanupPage } from '@/pages/DataCleanupPage';
 import { SystemConfigurationsPage } from '@/pages/SystemConfigurationsPage';
+import { ResponsiveSidebar } from '../common/ResponsiveSidebar';
 
 interface AdminLayoutProps {
   user: User;
@@ -28,6 +29,8 @@ interface AdminLayoutProps {
 }
 
 export function AdminLayout({ user, onLogout }: AdminLayoutProps) {
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [activeView, _setActiveView] = useState(() => {
     if (sessionStorage.getItem('admin_selectedOrderId')) {
       return 'view-orders';
@@ -231,16 +234,20 @@ export function AdminLayout({ user, onLogout }: AdminLayoutProps) {
   };
 
   return (
-    <div className="flex h-screen bg-slate-50">
-      <AdminSidebar activeView={activeView} setActiveView={setActiveView} />
-      <div className="flex-1 flex flex-col overflow-hidden">
+    <div className="app-shell flex h-screen bg-slate-50">
+      <ResponsiveSidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)}>
+        <AdminSidebar activeView={activeView} setActiveView={setActiveView} />
+      </ResponsiveSidebar>
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
         <AdminHeader
           user={user}
           onLogout={onLogout}
+          onMenuClick={() => setSidebarOpen(true)}
+          menuOpen={sidebarOpen}
           onNotificationClick={() => setActiveView('notifications')}
           onAddOrderClick={() => setActiveView('add-order')}
         />
-        <main className="flex-1 overflow-y-auto p-6 bg-slate-50">
+        <main className="app-main-content flex-1 min-w-0 overflow-y-auto bg-slate-50">
           {renderView()}
         </main>
       </div>

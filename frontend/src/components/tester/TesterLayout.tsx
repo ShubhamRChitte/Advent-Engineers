@@ -29,6 +29,7 @@ import { CTReportsList } from './CTReportsList';
 import ReadyStockView from '../inventory/ReadyStockView';
 import { FailedTransformersSection } from './FailedTransformersSection';
 import { PTFailedTransformersSection } from './PTFailedTransformersSection';
+import { ResponsiveSidebar } from '../common/ResponsiveSidebar';
 
 
 interface TesterLayoutProps {
@@ -39,6 +40,8 @@ interface TesterLayoutProps {
 
 export function TesterLayout({ user, onLogout, onSwitchRole }: TesterLayoutProps) {
   const [activeView, _setActiveView] = useState(() => 'home');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   useEffect(() => {
     localStorage.setItem(`${user.role}_activeView`, 'home');
@@ -377,15 +380,17 @@ export function TesterLayout({ user, onLogout, onSwitchRole }: TesterLayoutProps
   };
 
   return (
-    <div className="flex h-screen bg-gray-50 print:h-auto print:block print:bg-white overflow-hidden">
+    <div className="app-shell flex h-screen bg-gray-50 print:h-auto print:block print:bg-white overflow-hidden">
       <div className="print:hidden h-full shrink-0 flex flex-col">
-        <TesterSidebar activeView={activeView} setActiveView={setActiveView} userRole={user.role} />
+        <ResponsiveSidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)}>
+          <TesterSidebar activeView={activeView} setActiveView={setActiveView} userRole={user.role} />
+        </ResponsiveSidebar>
       </div>
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden print:overflow-visible print:block">
         <div className="print:hidden">
-          <TesterHeader user={user} onLogout={onLogout} onSwitchRole={onSwitchRole} />
+          <TesterHeader user={user} onLogout={onLogout} onSwitchRole={onSwitchRole} onMenuClick={() => setSidebarOpen(true)} menuOpen={sidebarOpen} />
         </div>
-        <main className="flex-1 overflow-y-auto p-6 print:overflow-visible print:h-auto print:p-0">
+        <main className="app-main-content flex-1 min-w-0 overflow-y-auto print:overflow-visible print:h-auto print:p-0">
           {renderView()}
         </main>
       </div>

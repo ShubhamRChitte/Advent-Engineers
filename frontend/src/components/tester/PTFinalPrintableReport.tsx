@@ -642,6 +642,7 @@ export function PTFinalPrintableReport({
                         ) : (
                           <input
                             type="text"
+                            inputMode="decimal"
                             value={acc.ratioError100 || ''}
                             onChange={(e) => onAccuracyChange?.(core, perc, 'ratioError100', e.target.value)}
                             className={val100.isPass === false && val100.reason?.includes('Ratio') ? 'pt-input-error' : 'pt-input-ok'}
@@ -656,6 +657,7 @@ export function PTFinalPrintableReport({
                         ) : (
                           <input
                             type="text"
+                            inputMode="decimal"
                             value={acc.phaseError100 || ''}
                             onChange={(e) => onAccuracyChange?.(core, perc, 'phaseError100', e.target.value)}
                             className={val100.isPass === false && val100.reason?.includes('Phase') ? 'pt-input-error' : 'pt-input-ok'}
@@ -670,6 +672,7 @@ export function PTFinalPrintableReport({
                         ) : (
                           <input
                             type="text"
+                            inputMode="decimal"
                             value={acc.ratioError25 || ''}
                             onChange={(e) => onAccuracyChange?.(core, perc, 'ratioError25', e.target.value)}
                             className={val25.isPass === false && val25.reason?.includes('Ratio') ? 'pt-input-error' : 'pt-input-ok'}
@@ -684,6 +687,7 @@ export function PTFinalPrintableReport({
                         ) : (
                           <input
                             type="text"
+                            inputMode="decimal"
                             value={acc.phaseError25 || ''}
                             onChange={(e) => onAccuracyChange?.(core, perc, 'phaseError25', e.target.value)}
                             className={val25.isPass === false && val25.reason?.includes('Phase') ? 'pt-input-error' : 'pt-input-ok'}

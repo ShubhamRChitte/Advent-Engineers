@@ -474,7 +474,7 @@ export function CTInspectionReport({ transformer, testerName, batchId, batchTran
                     <tr key={row.label}>
                       <td className="text-left p-2" style={{ paddingLeft: '32px' }}>{row.label}</td>
                       <td className="p-1">
-                        <input className="input-field w-full text-center h-8" placeholder="Enter value"
+                        <input inputMode="decimal" className="input-field w-full text-center h-8" placeholder="Enter value"
                           value={row.val} onChange={e => row.set(e.target.value)} disabled={readOnly} />
                       </td>
                     </tr>

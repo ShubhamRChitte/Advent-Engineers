@@ -8,6 +8,7 @@ import { OrderManagementModule } from './OrderManagementModule';
 import { OrdersListViewEnhanced } from './OrdersListViewEnhanced';
 import { ReportsModule } from './ReportsModule';
 import { EmployeeManagement } from '../admin/EmployeeManagement';
+import { ResponsiveSidebar } from '../common/ResponsiveSidebar';
 
 interface EntryOperatorLayoutProps {
   user: User;
@@ -16,6 +17,8 @@ interface EntryOperatorLayoutProps {
 
 export function EntryOperatorLayout({ user, onLogout }: EntryOperatorLayoutProps) {
   const [activeView, setActiveView] = useState('dashboard');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const renderView = () => {
     switch (activeView) {
@@ -37,11 +40,13 @@ export function EntryOperatorLayout({ user, onLogout }: EntryOperatorLayoutProps
   };
 
   return (
-    <div className="flex h-screen bg-slate-50">
-      <EntrySidebar activeView={activeView} setActiveView={setActiveView} />
-      <div className="flex-1 flex flex-col overflow-hidden">
-        <EntryHeader user={user} onLogout={onLogout} />
-        <main className="flex-1 overflow-y-auto p-6 bg-slate-50">
+    <div className="app-shell flex h-screen bg-slate-50">
+      <ResponsiveSidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)}>
+        <EntrySidebar activeView={activeView} setActiveView={setActiveView} />
+      </ResponsiveSidebar>
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+        <EntryHeader user={user} onLogout={onLogout} onMenuClick={() => setSidebarOpen(true)} menuOpen={sidebarOpen} />
+        <main className="app-main-content flex-1 min-w-0 overflow-y-auto bg-slate-50">
           {renderView()}
         </main>
       </div>

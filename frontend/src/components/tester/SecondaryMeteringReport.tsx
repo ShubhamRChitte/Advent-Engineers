@@ -1122,6 +1122,7 @@ function MeteringTable({ testResults, onUpdate, readOnly }: MeteringTableProps) 
                       </div>
                     ) : (
                       <input
+                        inputMode="decimal"
                         className={`input-field ${row.r100_r_pass === false ? 'invalid-reading' : ''}`}
                         value={row.r100}
                         onKeyDown={handleTableGridKeyDown}
@@ -1138,6 +1139,7 @@ function MeteringTable({ testResults, onUpdate, readOnly }: MeteringTableProps) 
                       </div>
                     ) : (
                       <input
+                        inputMode="decimal"
                         className={`input-field ${row.r100_p_pass === false ? 'invalid-reading' : ''}`}
                         value={row.p100}
                         onKeyDown={handleTableGridKeyDown}
@@ -1154,6 +1156,7 @@ function MeteringTable({ testResults, onUpdate, readOnly }: MeteringTableProps) 
                       </div>
                     ) : (
                       <input
+                        inputMode="decimal"
                         className={`input-field ${row.r25_r_pass === false ? 'invalid-reading' : ''}`}
                         value={row.r25}
                         onKeyDown={handleTableGridKeyDown}
@@ -1170,6 +1173,7 @@ function MeteringTable({ testResults, onUpdate, readOnly }: MeteringTableProps) 
                       </div>
                     ) : (
                       <input
+                        inputMode="decimal"
                         className={`input-field ${row.r25_p_pass === false ? 'invalid-reading' : ''}`}
                         value={row.p25}
                         onKeyDown={handleTableGridKeyDown}

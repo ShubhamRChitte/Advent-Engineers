@@ -442,6 +442,7 @@ export function FinalTestReport({
                       </td>
                       <td className="p-1">
                         <input
+                          inputMode="decimal"
                           className={`input-field w-full text-center h-8 ${isM1Fail ? 'invalid-reading' : ''}`}
                           placeholder="Enter value"
                           value={meggarPrimaryToSecondary}
@@ -460,6 +461,7 @@ export function FinalTestReport({
                       </td>
                       <td className="p-1">
                         <input
+                          inputMode="decimal"
                           className={`input-field w-full text-center h-8 ${isM2Fail ? 'invalid-reading' : ''}`}
                           placeholder="Enter value"
                           value={meggarPrimaryToEarth}
@@ -478,6 +480,7 @@ export function FinalTestReport({
                       </td>
                       <td className="p-1">
                         <input
+                          inputMode="decimal"
                           className={`input-field w-full text-center h-8 ${isM3Fail ? 'invalid-reading' : ''}`}
                           placeholder="Enter value"
                           value={meggarSecondaryToEarth}
@@ -496,6 +499,7 @@ export function FinalTestReport({
                       </td>
                       <td className="p-1">
                         <input
+                          inputMode="decimal"
                           className={`input-field w-full text-center h-8 ${isM4Fail ? 'invalid-reading' : ''}`}
                           placeholder="Enter value"
                           value={meggarCoreToCore}

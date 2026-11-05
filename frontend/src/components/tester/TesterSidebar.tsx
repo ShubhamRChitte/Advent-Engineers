@@ -115,7 +115,7 @@ export function TesterSidebar({ activeView, setActiveView, userRole }: TesterSid
 
   return (
     <aside className="w-64 min-w-[16rem] h-full shrink-0 bg-white border-r border-gray-200 flex flex-col shadow-sm">
-      <div className="p-6 border-b border-gray-200">
+      <div className="app-sidebar-brand border-b border-gray-200">
         <ImageWithFallback
           src={logoImage}
           alt="Advent Engineers"
@@ -131,6 +131,8 @@ export function TesterSidebar({ activeView, setActiveView, userRole }: TesterSid
           return (
             <button
               key={item.id}
+              aria-label={item.label}
+              title={item.label}
               onClick={() => setActiveView(item.id)}
               className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${isActive
                 ? 'bg-[#003a70] text-white'
@@ -150,7 +152,7 @@ export function TesterSidebar({ activeView, setActiveView, userRole }: TesterSid
       </nav>
 
       {/* Machine Bridge Status at Bottom of Sidebar */}
-      <div className="p-3 border-t border-gray-200">
+      <div className="app-sidebar-footer p-3 border-t border-gray-200">
         <MachineBridgeSidebarWidget />
       </div>
     </aside>

@@ -123,7 +123,7 @@ export function AdminSidebar({ activeView, setActiveView }: AdminSidebarProps) {
 
   return (
     <aside className="w-64 bg-white border-r border-gray-200 flex flex-col shadow-sm overflow-hidden h-full">
-      <div className="p-6 border-b border-gray-200 flex-shrink-0">
+      <div className="app-sidebar-brand border-b border-gray-200 flex-shrink-0">
         <ImageWithFallback
           src={logoImage}
           alt="Advent Engineers"
@@ -139,6 +139,8 @@ export function AdminSidebar({ activeView, setActiveView }: AdminSidebarProps) {
             return (
               <button
                 key={menuNode.id || index}
+                aria-label={menuNode.label}
+                title={menuNode.label}
                 onClick={() => setActiveView(menuNode.id as string)}
                 className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors group ${isActive
                   ? 'bg-[#003a70] text-white'
@@ -162,6 +164,8 @@ export function AdminSidebar({ activeView, setActiveView }: AdminSidebarProps) {
             return (
               <div key={menuNode.label || index} className="space-y-1">
                 <button
+                  aria-label={menuNode.label}
+                  title={menuNode.label}
                   onClick={() => toggleGroup(menuNode.label)}
                   className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors group ${
                     isAnyChildActive ? 'text-[#003a70] bg-slate-50' : 'text-gray-700 hover:bg-slate-50'
@@ -188,6 +192,8 @@ export function AdminSidebar({ activeView, setActiveView }: AdminSidebarProps) {
                       return (
                         <button
                           key={item.id}
+                          aria-label={item.label}
+                          title={item.label}
                           onClick={() => setActiveView(item.id)}
                           className={`relative z-10 w-full flex items-center justify-between pr-4 py-3 rounded-lg transition-colors group ${isActive
                             ? 'bg-[#003a70] text-white shadow-sm'

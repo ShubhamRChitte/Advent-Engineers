@@ -490,6 +490,7 @@ export function PTPretestPrintableReport({
                       ) : (
                         <input
                           type="text"
+                          inputMode="decimal"
                           value={pre.ratioError100 || ''}
                           onChange={(e) => onChange?.(core, 'ratioError100', e.target.value.replace(/[^0-9.\-+]/g, ''))}
                           className={v100.isPass === false && v100.reason?.includes('Ratio') ? 'pt-input-error' : 'pt-input-ok'}
@@ -504,6 +505,7 @@ export function PTPretestPrintableReport({
                       ) : (
                         <input
                           type="text"
+                          inputMode="decimal"
                           value={pre.phaseError100 || ''}
                           onChange={(e) => onChange?.(core, 'phaseError100', e.target.value.replace(/[^0-9.\-+]/g, ''))}
                           className={v100.isPass === false && v100.reason?.includes('Phase') ? 'pt-input-error' : 'pt-input-ok'}
@@ -518,6 +520,7 @@ export function PTPretestPrintableReport({
                       ) : (
                         <input
                           type="text"
+                          inputMode="decimal"
                           value={pre.ratioError25 || ''}
                           onChange={(e) => onChange?.(core, 'ratioError25', e.target.value.replace(/[^0-9.\-+]/g, ''))}
                           className={v25.isPass === false && v25.reason?.includes('Ratio') ? 'pt-input-error' : 'pt-input-ok'}
@@ -532,6 +535,7 @@ export function PTPretestPrintableReport({
                       ) : (
                         <input
                           type="text"
+                          inputMode="decimal"
                           value={pre.phaseError25 || ''}
                           onChange={(e) => onChange?.(core, 'phaseError25', e.target.value.replace(/[^0-9.\-+]/g, ''))}
                           className={v25.isPass === false && v25.reason?.includes('Phase') ? 'pt-input-error' : 'pt-input-ok'}

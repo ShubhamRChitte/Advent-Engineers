@@ -1,0 +1,711 @@
+html,
+body,
+#root {
+  width: 100%;
+  min-width: 320px;
+  min-height: 100%;
+}
+
+body {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+[class~="overflow-x-auto"],
+[data-slot="table-container"] {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #94a3b8 #e2e8f0;
+}
+
+[class~="overflow-x-auto"]::-webkit-scrollbar,
+[data-slot="table-container"]::-webkit-scrollbar {
+  height: 8px;
+}
+
+[class~="overflow-x-auto"]::-webkit-scrollbar-thumb,
+[data-slot="table-container"]::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: #94a3b8;
+}
+
+@media screen {
+  @supports (height: 100dvh) {
+    .app-shell {
+      height: 100dvh;
+    }
+  }
+}
+
+@media (max-width: 639px) {
+  input,
+  select,
+  textarea {
+    scroll-margin-block: 1rem;
+  }
+}
+
+.app-shell {
+  min-width: 0;
+}
+
+.responsive-sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 50;
+  width: 16rem;
+  max-width: 85vw;
+  height: 100vh;
+  min-height: 100vh;
+  transform: translateX(-100%);
+  transition: transform 200ms ease-out;
+}
+
+.responsive-sidebar > aside {
+  height: 100%;
+  min-height: 100%;
+}
+
+.responsive-sidebar.is-open {
+  transform: translateX(0);
+}
+
+.responsive-sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  cursor: default;
+  background: rgb(2 6 23 / 40%);
+}
+
+.responsive-sidebar-close {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 2;
+  display: inline-flex;
+  width: 2.5rem;
+  height: 2.5rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #334155;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 12%);
+}
+
+.responsive-sidebar-collapse {
+  display: none;
+}
+
+.app-responsive-header {
+  padding: 12px;
+}
+
+.app-header-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.app-header-leading {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-header-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.app-mobile-menu {
+  display: inline-flex;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.5rem;
+  color: #334155;
+}
+
+.app-mobile-menu:hover {
+  background: #f1f5f9;
+}
+
+.app-header-profile,
+.app-header-subtitle,
+.app-header-logout-label {
+  display: none;
+}
+
+.app-responsive-title {
+  font-size: 1rem;
+}
+
+.app-header-avatar {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+.app-header-logout {
+  padding-right: 0.5rem;
+  padding-left: 0.5rem;
+}
+
+.app-header-logout-icon {
+  margin-right: 0;
+}
+
+.app-role-switcher {
+  display: flex;
+  flex-basis: calc(100% - 3rem);
+  max-width: calc(100vw - 7rem);
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: 3rem;
+  padding: 0.375rem 0.5rem;
+}
+
+.app-role-switcher select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.app-role-switcher-icon,
+.app-role-switcher-label {
+  display: none;
+}
+
+.app-main-content {
+  min-width: 0;
+}
+
+.app-order-card-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.app-order-summary {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.app-order-field {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.app-order-transformer {
+  grid-column: 1 / -1;
+}
+
+.app-order-actions,
+.app-order-action-buttons {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.app-order-actions {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.app-orders-tab-list {
+  max-width: 100%;
+}
+
+.app-sidebar-brand {
+  padding: 1rem 3.5rem 1rem 1rem;
+}
+
+@media screen {
+  .app-main-content {
+    padding: 0.5rem;
+  }
+}
+
+@media screen and (min-width: 640px) {
+  .app-responsive-header {
+    padding: 12px 16px;
+  }
+
+  .app-header-leading {
+    flex-wrap: nowrap;
+    gap: 16px;
+  }
+
+  .app-header-actions {
+    gap: 12px;
+  }
+
+  .app-header-profile {
+    display: flex;
+  }
+
+  .app-header-subtitle,
+  .app-header-logout-label {
+    display: block;
+  }
+
+  .app-responsive-title {
+    font-size: 1.25rem;
+  }
+
+  .app-header-avatar {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+
+  .app-header-logout {
+    padding-right: 0.75rem;
+    padding-left: 0.75rem;
+  }
+
+  .app-header-logout-icon {
+    margin-right: 0.5rem;
+  }
+
+  .app-role-switcher {
+    flex-basis: auto;
+    max-width: none;
+    margin-left: 0.25rem;
+    padding: 0.375rem 0.75rem;
+  }
+
+  .app-role-switcher-icon {
+    display: block;
+  }
+
+  .app-main-content {
+    padding: 1rem;
+  }
+}
+
+@media screen and (min-width: 640px) and (max-width: 767px) {
+  .app-header-profile {
+    display: none;
+  }
+}
+
+@media screen and (min-width: 1024px) {
+  .responsive-sidebar {
+    position: relative;
+    inset: auto;
+    z-index: auto;
+    flex: 0 0 16rem;
+    width: 16rem;
+    max-width: none;
+    height: 100vh;
+    min-height: 100vh;
+    transform: none;
+    transition: none;
+  }
+
+  .responsive-sidebar-backdrop,
+  .app-mobile-menu {
+    display: none;
+  }
+
+  .responsive-sidebar-close {
+    display: none;
+  }
+
+  .responsive-sidebar-collapse {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    z-index: 2;
+    display: inline-flex;
+    width: 2.5rem;
+    height: 2.5rem;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.5rem;
+    background: #fff;
+    color: #334155;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 12%);
+  }
+
+  .responsive-sidebar-collapse:hover {
+    background: #f1f5f9;
+  }
+
+  .app-responsive-header {
+    padding: 16px 24px;
+  }
+
+  .app-header-actions {
+    gap: 16px;
+  }
+
+  .app-header-profile {
+    gap: 0.75rem;
+  }
+
+  .app-header-avatar {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+
+  .app-main-content {
+    padding: 1.5rem;
+  }
+
+  .app-sidebar-brand {
+    padding: 1.5rem 3.5rem 1.5rem 1.5rem;
+  }
+}
+
+@media screen and (min-width: 1280px) {
+  .app-role-switcher-label {
+    display: inline;
+  }
+}
+
+@media screen and (min-width: 1024px) {
+  .responsive-sidebar-backdrop {
+    display: none;
+  }
+}
+
+@media screen and (min-width: 1024px) {
+  .responsive-sidebar.is-collapsed {
+    flex-basis: 5rem;
+    width: 5rem;
+  }
+
+  .responsive-sidebar.is-collapsed > aside {
+    width: 5rem;
+    min-width: 5rem;
+  }
+
+  .responsive-sidebar.is-collapsed > aside .app-sidebar-brand {
+    padding: 0.75rem 0.5rem;
+  }
+
+  .responsive-sidebar.is-collapsed > aside .app-sidebar-brand img {
+    visibility: hidden;
+  }
+
+  .responsive-sidebar.is-collapsed > aside nav {
+    padding: 0.5rem;
+  }
+
+  .responsive-sidebar.is-collapsed > aside nav button {
+    justify-content: center;
+    padding: 0.75rem 0.5rem !important;
+  }
+
+  .responsive-sidebar.is-collapsed > aside nav button > div {
+    justify-content: center;
+  }
+
+  .responsive-sidebar.is-collapsed > aside nav button > span,
+  .responsive-sidebar.is-collapsed > aside nav button > div > span,
+  .responsive-sidebar.is-collapsed > aside nav button > svg:last-child {
+    display: none;
+  }
+
+  .responsive-sidebar.is-collapsed > aside nav div[style*="left: 26px"] {
+    display: none;
+  }
+
+  .responsive-sidebar.is-collapsed > aside .app-sidebar-footer,
+  .responsive-sidebar.is-collapsed > aside .app-sidebar-identity {
+    display: none;
+  }
+}
+
+@media screen {
+  @supports (height: 100dvh) {
+    .responsive-sidebar {
+      height: 100dvh;
+      min-height: 100dvh;
+    }
+
+    .responsive-sidebar > aside {
+      min-height: 100dvh;
+    }
+  }
+}
+
+@media screen and (max-width: 767px) {
+  .app-main-content .flex > *,
+  .app-main-content .grid > *,
+  .app-main-content [data-slot="card"] {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .app-main-content [data-slot="card"][class*="p-"] {
+    padding: 1rem;
+  }
+
+  .app-main-content [data-slot="card-header"] {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 1rem 1rem 0;
+  }
+
+  .app-main-content [data-slot="card-content"],
+  .app-main-content [data-slot="card-footer"] {
+    padding-right: 1rem;
+    padding-left: 1rem;
+  }
+
+  .app-main-content [data-slot="card-footer"] {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding-bottom: 1rem;
+  }
+
+  .app-main-content [class~="justify-between"],
+  .app-main-content [class~="justify-end"],
+  .app-main-content .flex:has(> button) {
+    flex-wrap: wrap;
+  }
+
+  .app-main-content button {
+    max-width: 100%;
+    min-width: 0;
+    height: auto !important;
+    min-height: 2.25rem;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+
+  button {
+    max-width: 100%;
+    min-width: 0;
+    height: auto !important;
+    min-height: 2.25rem;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+
+  [data-slot="dialog-content"],
+  [role="dialog"] {
+    box-sizing: border-box;
+    width: calc(100vw - 1rem) !important;
+    max-width: calc(100vw - 1rem) !important;
+    padding: 1rem;
+  }
+
+  [data-slot="dialog-content"] > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+@media screen and (max-width: 639px) {
+  .app-main-content [class~="md:grid-cols-3"],
+  .app-main-content [class~="md:grid-cols-4"],
+  .app-main-content [class~="md:grid-cols-2"][class~="lg:grid-cols-4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media screen and (max-width: 359px) {
+  .app-main-content [class~="grid-cols-2"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-main-content [class~="md:grid-cols-3"],
+  .app-main-content [class~="md:grid-cols-4"],
+  .app-main-content [class~="md:grid-cols-2"][class~="lg:grid-cols-4"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media screen and (max-width: 767px) {
+  .app-order-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-order-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .app-order-filter-buttons {
+    flex-wrap: wrap;
+  }
+
+  .app-orders-tab-list {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .app-order-card-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-order-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-order-transformer {
+    grid-column: 1 / -1;
+  }
+
+  .app-order-actions,
+  .app-order-action-buttons {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .app-order-approve {
+    width: auto;
+  }
+
+  .app-order-expansion {
+    padding: 1rem;
+  }
+}
+
+@media screen and (min-width: 640px) and (max-width: 1199px) {
+  .app-order-summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .app-order-transformer {
+    grid-column: span 2;
+  }
+}
+
+@media screen and (min-width: 1200px) {
+  .app-order-card-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .app-order-summary {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+@media screen and (max-width: 1199px) {
+  .app-order-status-tracker {
+    min-width: 0;
+    padding: 1rem;
+  }
+
+  .app-order-status-header {
+    align-items: flex-start;
+    gap: 0.75rem;
+    margin-bottom: 1.25rem;
+  }
+
+  .app-order-status-heading {
+    min-width: 0;
+    align-items: flex-start;
+  }
+
+  .app-order-status-heading h3 {
+    overflow-wrap: anywhere;
+  }
+
+  .app-order-status-stages {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .app-order-status-stage {
+    position: relative;
+    min-width: 0;
+    min-height: 5.5rem;
+    flex: 0 0 auto;
+  }
+
+  .app-order-status-stage-content {
+    min-width: 0;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 0.875rem;
+    padding-bottom: 1rem;
+  }
+
+  .app-order-status-node {
+    z-index: 1;
+    width: 2.5rem;
+    height: 2.5rem;
+    flex: 0 0 2.5rem;
+    border-width: 3px;
+  }
+
+  .app-order-status-node svg {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  .app-order-status-label {
+    min-width: 0;
+    flex: 1 1 auto;
+    margin-top: 0;
+    text-align: left;
+  }
+
+  .app-order-status-label > p {
+    overflow-wrap: anywhere;
+  }
+
+  .app-order-status-connector {
+    position: absolute;
+    z-index: 0;
+    top: 2.5rem;
+    bottom: 0;
+    left: 1.1875rem;
+    width: 2px;
+    margin: 0 !important;
+    flex: none !important;
+    align-items: stretch;
+    justify-content: flex-start;
+  }
+
+  .app-order-status-connector > div {
+    width: 100%;
+    height: 100%;
+  }
+
+  .app-order-status-summary-badges {
+    flex-wrap: wrap;
+  }
+}
+
+@media screen and (max-width: 639px) {
+  .app-order-status-header {
+    flex-direction: column;
+  }
+
+  .app-order-status-header > div:last-child {
+    padding-left: 2.5rem;
+    text-align: left;
+  }
+
+  .app-order-status-current-copy {
+    min-width: 0;
+  }
+}

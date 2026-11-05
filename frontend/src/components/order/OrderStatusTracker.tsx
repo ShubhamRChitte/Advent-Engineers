@@ -208,10 +208,10 @@ export function OrderStatusTracker({
   }
 
   return (
-    <div className="bg-gradient-to-r from-blue-50 to-green-50 p-6 rounded-lg border border-gray-200">
+    <div className="app-order-status-tracker bg-gradient-to-r from-blue-50 to-green-50 p-6 rounded-lg border border-gray-200">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-3">
+      <div className="app-order-status-header flex items-center justify-between mb-6">
+        <div className="app-order-status-heading flex items-center gap-3">
           <Package className="w-6 h-6 text-blue-600" />
           <div>
             <h3 className="text-gray-900">Order ID: {orderId}</h3>
@@ -228,20 +228,20 @@ export function OrderStatusTracker({
       </div>
 
       {/* Progress Timeline */}
-      <div className="relative">
-        <div className="flex items-start justify-between">
+      <div className="app-order-status-timeline relative">
+        <div className="app-order-status-stages flex items-start justify-between">
           {stages.map((stage, index) => {
             const status = getStageStatus(index);
             const Icon = stage.icon;
             const isLast = index === stages.length - 1;
 
             return (
-              <div key={stage.id} className="flex items-start flex-1">
+              <div key={stage.id} className="app-order-status-stage flex items-start flex-1">
                 {/* Stage */}
-                <div className="flex flex-col items-center flex-1">
+                <div className="app-order-status-stage-content flex flex-col items-center flex-1">
                   {/* Node */}
                   <div
-                    className={`w-16 h-16 rounded-full flex items-center justify-center border-4 transition-all shadow-lg ${status === 'completed'
+                    className={`app-order-status-node w-16 h-16 rounded-full flex items-center justify-center border-4 transition-all shadow-lg ${status === 'completed'
                         ? 'bg-green-500 border-green-500'
                         : status === 'current'
                           ? 'bg-blue-500 border-blue-500 ring-4 ring-blue-200 animate-pulse'
@@ -258,7 +258,7 @@ export function OrderStatusTracker({
                   </div>
 
                   {/* Label */}
-                  <div className="mt-3 text-center">
+                  <div className="app-order-status-label mt-3 text-center">
                     <p
                       className={`text-sm font-medium ${status === 'completed' || status === 'current'
                           ? 'text-gray-900'
@@ -269,12 +269,12 @@ export function OrderStatusTracker({
                     </p>
                     <p className="text-xs text-gray-500 mt-1">{stage.description}</p>
                     {status === 'current' && (
-                      <Badge className="bg-blue-600 text-white mt-2">
+                      <Badge className="app-order-stage-badge bg-blue-600 text-white mt-2">
                         In Progress
                       </Badge>
                     )}
                     {status === 'completed' && (
-                      <Badge className="bg-green-600 text-white mt-2">
+                      <Badge className="app-order-stage-badge bg-green-600 text-white mt-2">
                         Completed
                       </Badge>
                     )}
@@ -283,7 +283,7 @@ export function OrderStatusTracker({
 
                 {/* Connector Line */}
                 {!isLast && (
-                  <div className="flex items-center justify-center" style={{ marginTop: '28px', flex: '0 0 40px' }}>
+                  <div className="app-order-status-connector flex items-center justify-center" style={{ marginTop: '28px', flex: '0 0 40px' }}>
                     <div
                       className={`h-1 w-full transition-all ${index < currentStageIndex ? 'bg-green-500' : 'bg-gray-300'
                         }`}
@@ -302,12 +302,12 @@ export function OrderStatusTracker({
           <div className="p-2 bg-blue-100 rounded-lg">
             <Clock className="w-5 h-5 text-blue-600" />
           </div>
-          <div>
+          <div className="app-order-status-current-copy">
             <p className="font-medium text-gray-900">Current Status</p>
             <p className="text-sm text-gray-600 mt-1">
               {stages[currentStageIndex]?.label} - {stages[currentStageIndex]?.description}
             </p>
-            <div className="flex gap-2 mt-2">
+            <div className="app-order-status-summary-badges flex gap-2 mt-2">
               <Badge className="bg-gray-100 text-gray-700">
                 {currentStageIndex + 1} of {stages.length} stages
               </Badge>

@@ -1,4 +1,4 @@
-import { Bell, LogOut, LayoutDashboard } from 'lucide-react';
+import { Bell, LogOut, LayoutDashboard, Menu } from 'lucide-react';
 import { Button } from '../ui/button';
 import { NotificationsPanel } from '../NotificationsPanel';
 import { User } from '../../App';
@@ -7,9 +7,11 @@ interface TesterHeaderProps {
   user: User;
   onLogout: () => void;
   onSwitchRole?: ((newRole: User['role']) => void) | undefined;
+  onMenuClick?: () => void;
+  menuOpen?: boolean;
 }
 
-export function TesterHeader({ user, onLogout, onSwitchRole }: TesterHeaderProps) {
+export function TesterHeader({ user, onLogout, onSwitchRole, onMenuClick, menuOpen = false }: TesterHeaderProps) {
   const getTesterType = () => {
     switch (user.role) {
       case 'core-tester':
@@ -66,20 +68,23 @@ export function TesterHeader({ user, onLogout, onSwitchRole }: TesterHeaderProps
     .filter((d): d is { role: User['role']; label: string } => Boolean(d));
 
   return (
-    <header className="bg-white border-b border-gray-200 px-6 py-4 shadow-sm">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
+    <header className="app-responsive-header bg-white border-b border-gray-200 shadow-sm">
+      <div className="app-header-row">
+        <div className="app-header-leading">
+          <button type="button" onClick={onMenuClick} aria-label="Open navigation menu" aria-expanded={menuOpen} className="app-mobile-menu hover:bg-slate-100 touch-manipulation">
+            <Menu className="h-5 w-5" />
+          </button>
           <div>
-            <h1 className="text-[#003a70] text-xl font-bold flex items-center gap-2">
+            <h1 className="app-responsive-title text-[#003a70] font-bold flex items-center gap-2">
               {getTesterType()} Panel
             </h1>
-            <p className="text-sm text-gray-600">Perform transformer testing procedures</p>
+            <p className="app-header-subtitle text-sm text-gray-600">Perform transformer testing procedures</p>
           </div>
 
           {availableDashboards.length > 1 && onSwitchRole && (
-            <div className="ml-4 flex items-center gap-2 bg-blue-50/90 border border-blue-200 px-3 py-1.5 rounded-lg shadow-xs">
-              <LayoutDashboard className="w-4 h-4 text-blue-700" />
-              <span className="text-xs font-semibold text-blue-900">Switch Role / Dashboard:</span>
+            <div className="app-role-switcher bg-blue-50/90 border border-blue-200 rounded-lg shadow-xs">
+              <LayoutDashboard className="app-role-switcher-icon w-4 h-4 text-blue-700 shrink-0" />
+              <span className="app-role-switcher-label text-xs font-semibold text-blue-900">Switch Role / Dashboard:</span>
               <select
                 value={user.role}
                 onChange={(e) => onSwitchRole(e.target.value as User['role'])}
@@ -95,11 +100,11 @@ export function TesterHeader({ user, onLogout, onSwitchRole }: TesterHeaderProps
           )}
         </div>
         
-        <div className="flex items-center gap-4">
+        <div className="app-header-actions">
           <NotificationsPanel />
           
-          <div className="flex items-center gap-3">
-            <div className="text-right">
+          <div className="app-header-profile items-center">
+            <div className="text-right max-w-32">
               <p className="text-sm font-semibold text-gray-800">{user?.name || user?.employeeId || 'User'}</p>
               {onSwitchRole ? (
                 <div className="flex items-center justify-end gap-1 mt-0.5">
@@ -111,14 +116,14 @@ export function TesterHeader({ user, onLogout, onSwitchRole }: TesterHeaderProps
                 <p className="text-xs text-gray-500">{getTesterType()}</p>
               )}
             </div>
-            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#003a70] to-[#005a9c] flex items-center justify-center text-white font-bold">
+            <div className="app-header-avatar rounded-full bg-gradient-to-br from-[#003a70] to-[#005a9c] flex items-center justify-center text-white font-bold">
               {(user?.name || user?.employeeId || 'U').charAt(0).toUpperCase()}
             </div>
           </div>
 
-          <Button variant="outline" size="sm" onClick={onLogout} className="border-gray-300 hover:bg-gray-50">
-            <LogOut className="w-4 h-4 mr-2" />
-            Logout
+          <Button variant="outline" size="sm" onClick={onLogout} aria-label="Log out" className="app-header-logout border-gray-300 hover:bg-gray-50">
+            <LogOut className="app-header-logout-icon w-4 h-4" />
+            <span className="app-header-logout-label">Logout</span>
           </Button>
         </div>
       </div>
