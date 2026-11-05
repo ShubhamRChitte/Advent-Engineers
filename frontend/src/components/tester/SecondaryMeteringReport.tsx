@@ -21,7 +21,7 @@ import {
   secondaryReportPrintStyles,
   ReportSpecBox,
 } from './SecondaryReportPrintLayout';
-import { useMachineBridge, MachineReadingPayload } from '@/utils/useMachineBridge';
+import { useMachineBridge, MachineReadingPayload, playCaptureChime } from '@/utils/useMachineBridge';
 import { MachineBridgeStatus } from '../common/MachineBridgeStatus';
 
 interface SecondaryMeteringReportProps {
@@ -500,6 +500,7 @@ export function SecondaryMeteringReport({
       return updated;
     });
 
+    playCaptureChime('success');
     toast.success(`Secondary test readings auto-filled from ${payload.profileName || 'Machine'}`);
   }, [readOnly, accuracyClass, dbLimits]);
 

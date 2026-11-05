@@ -377,11 +377,11 @@ export function TesterLayout({ user, onLogout, onSwitchRole }: TesterLayoutProps
   };
 
   return (
-    <div className="flex h-screen bg-gray-50 print:h-auto print:block print:bg-white">
-      <div className="print:hidden">
+    <div className="flex h-screen bg-gray-50 print:h-auto print:block print:bg-white overflow-hidden">
+      <div className="print:hidden h-full shrink-0 flex flex-col">
         <TesterSidebar activeView={activeView} setActiveView={setActiveView} userRole={user.role} />
       </div>
-      <div className="flex-1 flex flex-col overflow-hidden print:overflow-visible print:block">
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden print:overflow-visible print:block">
         <div className="print:hidden">
           <TesterHeader user={user} onLogout={onLogout} onSwitchRole={onSwitchRole} />
         </div>

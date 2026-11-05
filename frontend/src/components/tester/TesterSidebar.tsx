@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import axios from '@/utils/axiosConfig';
 import logoImage from 'figma:asset/9d5dbd3020690d903579eb3ff66bac216cd36f83.png';
 import { ImageWithFallback } from '../figma/ImageWithFallback';
+import { MachineBridgeSidebarWidget } from '../common/MachineBridgeSidebarWidget';
 
 interface TesterSidebarProps {
   activeView: string;
@@ -113,7 +114,7 @@ export function TesterSidebar({ activeView, setActiveView, userRole }: TesterSid
   const menuItems = getMenuItems();
 
   return (
-    <aside className="w-64 bg-white border-r border-gray-200 flex flex-col shadow-sm">
+    <aside className="w-64 min-w-[16rem] h-full shrink-0 bg-white border-r border-gray-200 flex flex-col shadow-sm">
       <div className="p-6 border-b border-gray-200">
         <ImageWithFallback
           src={logoImage}
@@ -147,6 +148,11 @@ export function TesterSidebar({ activeView, setActiveView, userRole }: TesterSid
           );
         })}
       </nav>
+
+      {/* Machine Bridge Status at Bottom of Sidebar */}
+      <div className="p-3 border-t border-gray-200">
+        <MachineBridgeSidebarWidget />
+      </div>
     </aside>
   );
 }

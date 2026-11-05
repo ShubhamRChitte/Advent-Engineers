@@ -46,7 +46,7 @@ import { getSafeOrderId, getSafeClientName, getSafeBatchId } from '../../utils/o
 import axios from '@/utils/axiosConfig';
 import { useCTTimer } from '../../utils/useCTTimer';
 import { CTTimerBadge } from '../tester/CTTimerBadge';
-import { useMachineBridge, MachineReadingPayload } from '../../utils/useMachineBridge';
+import { useMachineBridge, MachineReadingPayload, playCaptureChime } from '../../utils/useMachineBridge';
 import { MachineBridgeStatus } from '../common/MachineBridgeStatus';
 
 interface CoreTestingFormProps {
@@ -1413,6 +1413,7 @@ export function CoreTestingForm({
 
   // --- Machine Link Studio Integration ---
   const [focusedRowIndex, setFocusedRowIndex] = useState<number | null>(null);
+  const [highlightedRowIndex, setHighlightedRowIndex] = useState<number | null>(null);
 
   const handleMachineReading = useCallback((payload: MachineReadingPayload) => {
     if (isReadOnly) return;
@@ -1530,8 +1531,20 @@ export function CoreTestingForm({
       debouncedSaveRow(targetRow, targetIndex);
     }
 
-    const coreLabel = targetRow.internalCoreNo || `Row #${targetIndex + 1}`;
-    toast.success(`Core ${coreLabel} auto-filled from ${payload.profileName || 'Machine'}`);
+    // Audio Chime & Visual Flash
+    setHighlightedRowIndex(targetIndex);
+    const isAllCompleted = updatedRows.every(r => r.remark && (r.remark === 'P' || r.remark === 'F' || r.remark === 'PRE_TESTED'));
+    if (isAllCompleted) {
+      playCaptureChime('complete');
+      toast.success(`All cores tested! Batch test completed successfully.`);
+    } else {
+      playCaptureChime(targetRow.remark === 'F' ? 'alert' : 'success');
+      const coreLabel = targetRow.internalCoreNo || `Row #${targetIndex + 1}`;
+      toast.success(`Core ${coreLabel} auto-filled from ${payload.profileName || 'Machine'}`);
+    }
+    setTimeout(() => {
+      setHighlightedRowIndex((curr) => (curr === targetIndex ? null : curr));
+    }, 1800);
 
     // Advance focus to next available row
     if (targetIndex + 1 < updatedRows.length) {
@@ -2585,7 +2598,16 @@ export function CoreTestingForm({
 
                 {/* Data Entry Rows */}
                 {rows.map((row, index) => (
-                  <tr key={index} className={`hover:bg-gray-50 transition-colors ${row.isReplacement ? 'bg-blue-50' : 'bg-white'}`}>
+                  <tr
+                    key={index}
+                    className={`transition-all duration-500 ${
+                      highlightedRowIndex === index
+                        ? 'bg-emerald-100 ring-2 ring-emerald-500 ring-inset shadow-xs'
+                        : row.isReplacement
+                        ? 'bg-blue-50 hover:bg-blue-100/60'
+                        : 'bg-white hover:bg-gray-50'
+                    }`}
+                  >
                     <td className="p-2 border border-gray-300 text-center text-xs font-medium text-gray-700 bg-slate-50">
                       {row.date || testDate}
                     </td>
@@ -3318,7 +3340,16 @@ export function CoreTestingForm({
 
                 {/* Data Entry Rows */}
                 {rows.map((row, index) => (
-                  <tr key={index} className={`hover:bg-gray-50 transition-colors ${row.isReplacement ? 'bg-blue-50' : 'bg-white'}`}>
+                  <tr
+                    key={index}
+                    className={`transition-all duration-500 ${
+                      highlightedRowIndex === index
+                        ? 'bg-emerald-100 ring-2 ring-emerald-500 ring-inset shadow-xs'
+                        : row.isReplacement
+                        ? 'bg-blue-50 hover:bg-blue-100/60'
+                        : 'bg-white hover:bg-gray-50'
+                    }`}
+                  >
                     <td className="p-2 border border-gray-300 text-center text-xs font-medium text-gray-700 bg-slate-50">
                       {row.date || testDate}
                     </td>
@@ -4084,7 +4115,16 @@ export function CoreTestingForm({
 
               {/* Data Entry Rows */}
               {rows.map((row, index) => (
-                <tr key={index} className={`hover:bg-gray-50 transition-colors ${row.isReplacement ? 'bg-blue-50' : 'bg-white'}`}>
+                <tr
+                  key={index}
+                  className={`transition-all duration-500 ${
+                    highlightedRowIndex === index
+                      ? 'bg-emerald-100 ring-2 ring-emerald-500 ring-inset shadow-xs'
+                      : row.isReplacement
+                      ? 'bg-blue-50 hover:bg-blue-100/60'
+                      : 'bg-white hover:bg-gray-50'
+                  }`}
+                >
                   <td className="p-2 border border-gray-300 text-center text-xs font-medium text-gray-700 bg-slate-50">
                     {row.date || testDate}
                   </td>

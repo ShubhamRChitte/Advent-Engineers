@@ -21,7 +21,7 @@ import {
   secondaryReportPrintStyles,
   ReportSpecBox,
 } from './SecondaryReportPrintLayout';
-import { useMachineBridge, MachineReadingPayload } from '@/utils/useMachineBridge';
+import { useMachineBridge, MachineReadingPayload, playCaptureChime } from '@/utils/useMachineBridge';
 import { MachineBridgeStatus } from '../common/MachineBridgeStatus';
 
 const renderVal = (v: any) => (v === null || v === undefined || String(v).trim() === '') ? 'Not recorded' : String(v);
@@ -742,6 +742,7 @@ export function SecondaryProtectionReport({
       return updated;
     });
 
+    playCaptureChime('success');
     toast.success(`Protection readings auto-filled from ${payload.profileName || 'Machine'}`);
   }, [readOnly, protectionClass, dbLimits, propOrder, transformer]);
 

@@ -241,3 +241,81 @@ export function useMachineBridge({
     setAutoFillEnabled,
   };
 }
+
+export type ChimeType = 'success' | 'alert' | 'complete' | 'stream_end';
+
+/**
+ * Synthesizes a clean hardware audio confirmation chime using Web Audio API.
+ * Eliminates external MP3 assets and works instantly on shop-floor browsers.
+ * - 'success': Crisp 2-tone melodic capture confirmation.
+ * - 'alert': Low warning buzz for out-of-tolerance readings.
+ * - 'complete': Full 3-tone ascending chime (C-E-G) when all rows in the form are finished.
+ * - 'stream_end': Gentle descending tone when machine stream terminates.
+ */
+export function playCaptureChime(type: ChimeType = 'success') {
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
+    const now = ctx.currentTime;
+
+    if (type === 'complete') {
+      // 3-note ascending victory chime: 523Hz (C5) -> 659Hz (E5) -> 784Hz (G5)
+      const freqs = [523.25, 659.25, 783.99];
+      freqs.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        const startTime = now + idx * 0.12;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, startTime);
+        gain.gain.setValueAtTime(0.14, startTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.35);
+        osc.start(startTime);
+        osc.stop(startTime + 0.36);
+      });
+      return;
+    }
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    if (type === 'success') {
+      // Crisp 2-tone melodic confirmation (880 Hz -> 1320 Hz)
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, now);
+      osc.frequency.exponentialRampToValueAtTime(1320, now + 0.08);
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+      osc.start(now);
+      osc.stop(now + 0.33);
+    } else if (type === 'stream_end') {
+      // Gentle descending tone (880 Hz -> 440 Hz) indicating stream stop
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, now);
+      osc.frequency.exponentialRampToValueAtTime(440, now + 0.16);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      osc.start(now);
+      osc.stop(now + 0.31);
+    } else {
+      // Alert tone
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(440, now);
+      gain.gain.setValueAtTime(0.15, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+      osc.start(now);
+      osc.stop(now + 0.41);
+    }
+  } catch {
+    // Fail silently without disrupting user
+  }
+}
