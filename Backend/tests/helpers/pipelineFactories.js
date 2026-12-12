@@ -3,6 +3,7 @@ function futureDateISO(daysAhead = 14) {
 }
 
 function buildCTOrderPayload(overrides = {}) {
+  const quantity = overrides.quantity || 2;
   return {
     clientName: 'Apex Power Grid Ltd',
     clientContactNo: '9876543210',
@@ -39,17 +40,18 @@ function buildCTOrderPayload(overrides = {}) {
     stc: '26.2kA / 3s',
     accuracyClass: '0.5',
     assignments: [
-      { testerName: 'Core Tester One', stage: 'core', unitRange: { from: 1, to: 2 } },
-      { testerName: 'Secondary Tester One', stage: 'secondary', unitRange: { from: 1, to: 2 } },
-      { testerName: 'Primary Tester One', stage: 'primary', unitRange: { from: 1, to: 2 } },
-      { testerName: 'Heating Operator One', stage: 'heating', unitRange: { from: 1, to: 2 } },
-      { testerName: 'Final Tester One', stage: 'final', unitRange: { from: 1, to: 2 } },
+      { testerName: 'Core Tester One', stage: 'core', unitRange: { from: 1, to: quantity } },
+      { testerName: 'Secondary Tester One', stage: 'secondary', unitRange: { from: 1, to: quantity } },
+      { testerName: 'Primary Tester One', stage: 'primary', unitRange: { from: 1, to: quantity } },
+      { testerName: 'Heating Operator One', stage: 'heating', unitRange: { from: 1, to: quantity } },
+      { testerName: 'Final Tester One', stage: 'final', unitRange: { from: 1, to: quantity } },
     ],
     ...overrides,
   };
 }
 
 function buildPTOrderPayload(overrides = {}) {
+  const quantity = overrides.quantity || 2;
   return {
     clientName: 'Metro Substation Corp',
     clientContactNo: '9123456789',
@@ -82,9 +84,9 @@ function buildPTOrderPayload(overrides = {}) {
     tankType: 'Hermetically Sealed',
     accuracyClass: '0.5',
     assignments: [
-      { testerName: 'PT Pretester One', stage: 'pt_pretest', unitRange: { from: 1, to: 2 } },
-      { testerName: 'Heating Operator One', stage: 'heating', unitRange: { from: 1, to: 2 } },
-      { testerName: 'PT Tester One', stage: 'pt', unitRange: { from: 1, to: 2 } },
+      { testerName: 'PT Pretester One', stage: 'pt_pretest', unitRange: { from: 1, to: quantity } },
+      { testerName: 'Heating Operator One', stage: 'heating', unitRange: { from: 1, to: quantity } },
+      { testerName: 'PT Tester One', stage: 'pt', unitRange: { from: 1, to: quantity } },
     ],
     ...overrides,
   };
@@ -245,7 +247,7 @@ function buildPSResults({ ratioValue = '200/1', pass = true }) {
       vk: '210',
       vkVal: '231',
       iexVk: '14.2',
-      iex11Vk: '21.5',
+      iex11Vk: '21.0',
       isPass: pass,
     },
   ];

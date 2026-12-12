@@ -4,7 +4,28 @@ const mongoose = require('mongoose');
 const { OrderModel } = require('../models/OrderModel');
 const { UserModel } = require('../models/UserModel');
 const { TransformerModel } = require('../models/TransformerModel');
-const { VendorModel } = require('../models/VendorModel');
+const { CoreVendorModel } = require('../models/CoreVendorModel');
+const { isAuthenticated } = require('../middlewares/authMiddleware');
+
+router.use(isAuthenticated);
+
+router.get('/entry-stats', async (req, res) => {
+    try {
+        const [totalOrders, vendorCount, activeOrders, pendingAssignment, orders] = await Promise.all([
+            OrderModel.countDocuments(),
+            CoreVendorModel.countDocuments(),
+            OrderModel.countDocuments({ status: { $nin: ['Completed', 'COMPLETED'] } }),
+            OrderModel.countDocuments({ 'assignments.0': { $exists: false } }),
+            OrderModel.find().sort({ createdAt: -1 }).limit(5).lean()
+        ]);
+        res.json({ success: true, stats: { totalOrders, vendorCount, activeOrders, pendingAssignment },
+            recentOrders: orders.map(order => ({ jobId: order.jobId, client: order.clientName,
+                voltage: order.voltageRating, cores: order.coreDetails?.length || 0,
+                status: order.assignments?.length ? 'Assigned' : 'Pending Assignment' })) });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
 
 // GET /api/dashboard/tester-stats
 router.get('/tester-stats', async (req, res) => {
@@ -107,7 +128,7 @@ router.get('/stats', async (req, res) => {
 
         // 1. Basic Counts
         const totalEmployees = await UserModel.countDocuments({ activeStatus: true });
-        const activeOrders = await OrderModel.countDocuments({ status: { $ne: 'Completed' } });
+        const activeOrders = await OrderModel.countDocuments({ status: { $nin: ['Completed', 'COMPLETED'] } });
         
         // Tests Completed: Count of transformers where currentStage is 'shipped' (assuming shipped means all done)
         const testsCompleted = await TransformerModel.countDocuments({ currentStage: 'shipped' });

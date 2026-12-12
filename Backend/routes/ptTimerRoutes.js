@@ -189,8 +189,8 @@ router.get('/dashboard', isAuthenticated, async (req, res) => {
     }
 
     // Only include timers for transformers that are NOT completed/shipped
-    const activeTransformers = await TransformerModel.find({ currentStage: { $ne: 'shipped' } }).select('uniqueId').lean();
-    const activeTransformerIds = activeTransformers.map(t => t.uniqueId);
+    const activeTransformers = await TransformerModel.find({ currentStage: { $ne: 'shipped' } }).select('_id').lean();
+    const activeTransformerIds = activeTransformers.map(t => t._id);
     filter.transformerId = { $in: activeTransformerIds };
 
     // Fetch all matching completed records (with populated jobId already stored)

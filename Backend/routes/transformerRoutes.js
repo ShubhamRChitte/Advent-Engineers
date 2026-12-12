@@ -5,7 +5,8 @@ const { TransformerModel } = require('../models/TransformerModel');
 const { OrderModel } = require('../models/OrderModel');
 const { MeteringCoreTestModel } = require('../models/MeteringCoreTestModel');
 const { ProtectionCoreTestModel } = require('../models/ProtectionCoreTestModel');
-const { isAuthenticated } = require('../middlewares/authMiddleware');
+const { isAuthenticated, isAdmin } = require('../middlewares/authMiddleware');
+const { STAGES, canTestStage, stageReadiness, pendingStages } = require('../utils/stageApproval');
 
 // GET /api/transformers/order/:orderId
 // Returns all transformers for a specific order with their Core Test Readings attached
@@ -107,7 +108,7 @@ router.get('/order/:orderId', isAuthenticated, async (req, res) => {
 router.put('/:uniqueId/approve-stage', isAuthenticated, async (req, res) => {
     try {
         const { uniqueId } = req.params;
-        const { stage, nextStage } = req.body; // stage = 'secondary', nextStage = 'primary'
+        const { stage } = req.body || {};
         const user = req.user;
         const testerName = user.name || user.fullName;
 
@@ -115,6 +116,27 @@ router.put('/:uniqueId/approve-stage', isAuthenticated, async (req, res) => {
         const transformer = await TransformerModel.findOne({ uniqueId });
         if (!transformer) {
             return res.status(404).json({ success: false, message: "Transformer not found" });
+        }
+
+        if (!STAGES[stage]) return res.status(400).json({ success: false, message: 'Invalid testing stage.' });
+        if (!canTestStage(user, transformer, stage)) return res.status(403).json({ success: false, message: 'Only the assigned testing engineer or admin can approve this stage.' });
+        const parentOrder = await OrderModel.findById(transformer.orderId);
+        if (!parentOrder) return res.status(404).json({ success: false, message: 'Order not found.' });
+        const nextStage = req.body.nextStage === 'admin_review' ? 'admin_review' :
+            (stage === 'primary' && parentOrder.assignments.some(a => a.stage === 'heating') && !transformer.isHeatingApproved ? 'heating' : STAGES[stage].next);
+        // Accept the legacy primary -> final button, but never bypass required heating.
+        if (req.body.nextStage && req.body.nextStage !== nextStage && !(stage === 'primary' && req.body.nextStage === 'final' && nextStage === 'heating')) {
+            return res.status(409).json({ success: false, message: 'Invalid stage transition.' });
+        }
+        if (nextStage === 'admin_review') {
+            const pending = await require('../schema/StrictApprovalSchema').exists({ unitId: uniqueId, testType: STAGES[stage].label, status: 'Pending' });
+            if (!pending) return res.status(409).json({ success: false, message: 'Request strict approval first.' });
+            if (transformer.currentStage === 'admin_review') return res.json({ success: true });
+        }
+        if (transformer.currentStage !== stage) return res.status(409).json({ success: false, message: 'Transformer is no longer in this stage. Refresh the order.' });
+        if (nextStage !== 'admin_review') {
+            const reason = await stageReadiness(transformer, parentOrder, stage);
+            if (reason) return res.status(409).json({ success: false, message: reason });
         }
 
         // 2. Update Transformer Stage & Timestamp
@@ -129,7 +151,7 @@ router.put('/:uniqueId/approve-stage', isAuthenticated, async (req, res) => {
             if (!transformer.testHistory.secondary_test) {
                 transformer.testHistory.secondary_test = {};
             }
-            transformer.testHistory.secondary_test.status = 'Completed';
+            transformer.testHistory.secondary_test.status = nextStage === 'admin_review' ? 'Failed' : 'Completed';
             transformer.testHistory.secondary_test.timestamp = new Date();
             transformer.testHistory.secondary_test.tester = testerName;
             
@@ -168,25 +190,28 @@ router.put('/:uniqueId/approve-stage', isAuthenticated, async (req, res) => {
             if (!transformer.testHistory.primary_test) {
                 transformer.testHistory.primary_test = {};
             }
-            transformer.testHistory.primary_test.status = 'Completed';
+            transformer.testHistory.primary_test.status = nextStage === 'admin_review' ? 'Failed' : 'Completed';
             transformer.testHistory.primary_test.timestamp = new Date();
             transformer.testHistory.primary_test.tester = testerName;
         } else if (stage === 'final') {
             if (!transformer.testHistory.final_test) {
                 transformer.testHistory.final_test = {};
             }
-            transformer.testHistory.final_test.status = 'Completed';
+            transformer.testHistory.final_test.status = nextStage === 'admin_review' ? 'Failed' : 'Completed';
             transformer.testHistory.final_test.timestamp = new Date();
             transformer.testHistory.final_test.tester = testerName;
         }
 
         transformer.markModified('testHistory');
-        await transformer.save();
+        const saved = await TransformerModel.updateOne({ _id: transformer._id, currentStage: stage, updatedAt: transformer.updatedAt }, {
+            $set: { currentStage: nextStage, testHistory: transformer.toObject().testHistory }
+        }, { runValidators: true });
+        if (!saved.modifiedCount) return res.status(409).json({ success: false, message: 'The transformer changed during approval. Refresh and try again.' });
 
         // Mark failed transformer records as RESOLVED since this stage has been approved
         try {
             const { FailedTransformerModel } = require('../models/FailedTransformerModel');
-            await FailedTransformerModel.updateMany(
+            if (nextStage !== 'admin_review') await FailedTransformerModel.updateMany(
                 {
                     $or: [
                         { transformerId: transformer._id },
@@ -279,9 +304,7 @@ router.put('/:uniqueId/approve-stage', isAuthenticated, async (req, res) => {
             }
 
             // Always ensure order.currentStage is updated to nextStage if unit reached nextStage
-            if (nextStage && nextStage !== 'admin_review' && nextStage !== 'shipped') {
-                order.currentStage = nextStage;
-            }
+            // The order advances only when every unit has completed the current stage.
 
             // 4. GLOBAL ORDER STAGE TRANSITION (If ALL units are done)
             const tripleQuery = {
@@ -290,7 +313,7 @@ router.put('/:uniqueId/approve-stage', isAuthenticated, async (req, res) => {
                     { orderId: order._id.toString() },
                     { jobId: order.jobId }
                 ],
-                currentStage: stage
+                currentStage: { $in: pendingStages(stage) }
             };
             const pendingTotalCount = await TransformerModel.countDocuments(tripleQuery);
 
@@ -356,7 +379,7 @@ router.put('/:uniqueId/approve-stage', isAuthenticated, async (req, res) => {
 
 // GET /api/transformers/admin-review
 // Fetch all transformers currently pending admin review
-router.get('/admin-review', isAuthenticated, async (req, res) => {
+router.get('/admin-review', isAdmin, async (req, res) => {
     try {
         const transformers = await TransformerModel.find({ currentStage: 'admin_review' })
             .sort({ updatedAt: -1 })
@@ -372,7 +395,7 @@ router.get('/admin-review', isAuthenticated, async (req, res) => {
 
 // PUT /api/transformers/:uniqueId/approve-retest
 // Allows Admin to approve a retest for a transformer locked in 'admin_review'
-router.put('/:uniqueId/approve-retest', isAuthenticated, async (req, res) => {
+router.put('/:uniqueId/approve-retest', isAdmin, async (req, res) => {
     try {
         const { uniqueId } = req.params;
         const { newTester } = req.body; // Optional: If admin wants to reassign

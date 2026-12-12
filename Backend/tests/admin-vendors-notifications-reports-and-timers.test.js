@@ -1,3 +1,4 @@
+const { saveCoreReadings, completeStage, completeHeating } = require('./helpers/workflow');
 const { startTestServer } = require('./helpers/testServer');
 const { buildCTOrderPayload, buildFinalElectricalPayload } = require('./helpers/pipelineFactories');
 
@@ -118,9 +119,11 @@ describe('Remaining Modules Coverage (Accuracy Limits, Vendors, Notifications, D
     const unit = units[0];
 
     // Advance unit to final stage
+    await saveCoreReadings(ctx, orderId);
     await ctx.roles.core.agent.put(`/api/core-tests/approve/${orderId}`);
-    await ctx.roles.secondary.agent.put(`/api/transformers/${unit.uniqueId}/approve-stage`).send({ stage: 'secondary', nextStage: 'primary' });
-    await ctx.roles.primary.agent.put(`/api/transformers/${unit.uniqueId}/approve-stage`).send({ stage: 'primary', nextStage: 'final' });
+    await completeStage(ctx, unit, 'secondary');
+    await completeStage(ctx, unit, 'primary');
+    await completeHeating(ctx, unit);
 
     // Order Timer start/complete + Transformer stage timer start/pause/complete
     const orderTimerStart = await ctx.roles.core.agent.post(`/api/orders/${orderId}/update-timer`).send({ action: 'start', coreType: 'metering' });

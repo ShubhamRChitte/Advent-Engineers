@@ -140,6 +140,9 @@ const generateTransformersForOrder = async (order) => {
 // POST /api/create-order
 exports.createOrder = async (req, res) => {
   try {
+    if ((req.body.bypassApproval === true || req.body.bypassApproval === 'true') && req.user.designation !== 'Admin') {
+      return res.status(403).json({ success: false, message: 'Only admins can bypass order approval.' });
+    }
     let jobId;
     const globalJobId = await getNextGlobalId('orderId', { transformerType: req.body.transformerType || 'CT' });
     

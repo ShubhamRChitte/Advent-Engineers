@@ -7,13 +7,30 @@ const { isAuthenticated } = require('../middlewares/authMiddleware');
 
 // PUT /api/core-tests/approve/:orderId
 // Granular Approval: Updates only the transformers assigned to the current user
-router.put('/approve/:orderId', isAuthenticated, async (req, res) => {
+async function approveCoreOrder(req, res) {
     try {
         const { orderId } = req.params;
         const { TransformerModel } = require('../models/TransformerModel');
 
         // 1. Identify User and Stage
         const user = req.user;
+        const orderForApproval = await OrderModel.findById(orderId).lean();
+        if (!orderForApproval) return res.status(404).json({ error: 'Order not found.' });
+        if (user.designation !== 'Admin' && !(user.departments || [user.department]).includes('Core Test')) {
+            return res.status(403).json({ error: 'Core testing access required.' });
+        }
+        const [metering, protection, ready] = await Promise.all([
+            require('../models/MeteringCoreTestModel').MeteringCoreTestModel.find({ orderId }).lean(),
+            require('../models/ProtectionCoreTestModel').ProtectionCoreTestModel.find({ orderId }).lean(),
+            require('../models/ReadyTransformerModel').find({ linkedOrderId: orderId, status: { $in: ['reserved', 'used'] } }).lean(),
+        ]);
+        for (const type of new Set(orderForApproval.coreDetails.map(c => c.coreType))) {
+            const docs = type === 'Metering' ? metering : protection.filter(d => d.coreType === type);
+            const ids = new Set(docs.flatMap(d => d.readings.filter(r => r.result === 'P' || r.status === 'PASS').map(r => r.internalCoreNo)).filter(Boolean));
+            ready.filter(r => r.coreType === type).forEach(r => ids.add(r.coreId));
+            const required = orderForApproval.coreDetails.filter(c => c.coreType === type).length * orderForApproval.quantity;
+            if (ids.size < required) return res.status(409).json({ error: `Complete all ${type} core tests before approval.` });
+        }
         const userDepts = Array.isArray(user.departments) && user.departments.length > 0
             ? user.departments
             : (Array.isArray(user.department) ? user.department : [user.department].filter(Boolean));
@@ -307,6 +324,16 @@ router.put('/approve/:orderId', isAuthenticated, async (req, res) => {
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
+}
+
+
+
+router.put('/approve/:orderId', isAuthenticated, approveCoreOrder);
+router.put('/approve-batch', isAuthenticated, async (req, res) => {
+    const order = await OrderModel.findOne({ jobId: req.body.jobId });
+    if (!order) return res.status(404).json({ error: 'Order not found.' });
+    req.params.orderId = String(order._id);
+    return approveCoreOrder(req, res);
 });
 
 // GET /api/core-tests/orders/approved
@@ -619,15 +646,27 @@ router.get('/report/:jobId', isAuthenticated, async (req, res) => {
             if (modified) {
                 await OrderModel.findByIdAndUpdate(order._id, { $set: { reportData: updatedReportData } });
                 const updatedOrder = await OrderModel.findById(order._id).lean();
-                return res.status(200).json(updatedOrder);
+                return res.status(200).json(await reportWithTesterNames(updatedOrder));
             }
         }
 
-        res.status(200).json(order);
+        res.status(200).json(await reportWithTesterNames(order));
     } catch (err) {
         console.error("Error fetching report:", err);
         res.status(500).json({ error: err.message });
     }
 });
+
+async function reportWithTesterNames(order) {
+    const ids = (order.reportData || []).map(core => core.testedBy).filter(id => /^[a-f0-9]{24}$/i.test(String(id)));
+    if (ids.length) {
+        const users = await require('../models/UserModel').UserModel.find({ _id: { $in: ids } }).select('fullName').lean();
+        const names = new Map(users.map(user => [String(user._id), user.fullName]));
+        order.reportData.forEach(core => {
+            if (ids.includes(core.testedBy)) core.testedBy = names.get(String(core.testedBy)) || 'Not recorded';
+        });
+    }
+    return order;
+}
 
 module.exports = router;

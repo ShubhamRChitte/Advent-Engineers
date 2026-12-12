@@ -673,7 +673,7 @@ router.get('/admin/orders', isAuthenticated, async (req, res) => {
 
 
 // --- NEW ENDPOINT: Client Stats for Reports ---
-router.get('/orders/clients/stats', async (req, res) => {
+router.get('/orders/clients/stats', isAuthenticated, async (req, res) => {
   try {
     const { OrderModel } = require('../models/OrderModel');
     const stats = await OrderModel.aggregate([
@@ -682,10 +682,10 @@ router.get('/orders/clients/stats', async (req, res) => {
           _id: "$clientName", // Group by Client Name (Correct field: clientName, not companyName)
           totalOrders: { $sum: 1 },
           completedOrders: {
-            $sum: { $cond: [{ $eq: ["$status", "Completed"] }, 1, 0] }
+            $sum: { $cond: [{ $eq: [{ $toUpper: "$status" }, "COMPLETED"] }, 1, 0] }
           },
           inProgressOrders: {
-            $sum: { $cond: [{ $ne: ["$status", "Completed"] }, 1, 0] }
+            $sum: { $cond: [{ $ne: [{ $toUpper: "$status" }, "COMPLETED"] }, 1, 0] }
           },
           // Optional: Get contact info from the latest order for this client
           // We can try to find fields like clientContactNo or emailId if they exist in schema

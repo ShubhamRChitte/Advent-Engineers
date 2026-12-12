@@ -95,13 +95,23 @@ router.post("/login", authLimiter, (req, res, next) => {
 router.post("/logout", (req, res, next) => {
     req.logout((err) => {
         if (err) return next(err);
-        res.status(200).json({ success: true, message: "Logged out successfully" });
+        req.session.destroy((err) => {
+            if (err) return next(err);
+            res.clearCookie('connect.sid', {
+                path: '/',
+                secure: process.env.NODE_ENV === 'production',
+                sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+                httpOnly: true,
+            });
+            res.status(200).json({ success: true, message: "Logged out successfully" });
+        });
     });
 });
 
 // Check Auth Status (Optional helper for frontend)
-router.get("/check-auth", (req, res) => {
-    if (req.isAuthenticated()) {
+router.get("/check-auth", (req, res, next) => {
+    if (req.isAuthenticated() || req.headers.authorization) {
+      return isAuthenticated(req, res, () => {
         const user = req.user;
         const role = getMappedRole(user);
         const userDepts = Array.isArray(user.departments) && user.departments.length > 0 
@@ -120,6 +130,7 @@ router.get("/check-auth", (req, res) => {
                 role: role
             }
         });
+      });
     } else {
         res.status(200).json({ isAuthenticated: false });
     }

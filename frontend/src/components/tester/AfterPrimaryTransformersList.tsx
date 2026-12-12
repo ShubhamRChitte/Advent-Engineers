@@ -711,11 +711,6 @@ export function AfterPrimaryTransformersList({ order, onStartTest, onBack }: Aft
                                   requestedBy: 'Primary Tester'
                                 }, { withCredentials: true });
 
-                                await axios.put(`/transformers/${transformer.uniqueId}/approve-stage`, { 
-                                  stage: 'primary', 
-                                  nextStage: 'admin_review' 
-                                }, { withCredentials: true });
-
                                 toast.success("Strict Approval Requested!");
                                 window.location.reload(); 
                               } catch (err) {

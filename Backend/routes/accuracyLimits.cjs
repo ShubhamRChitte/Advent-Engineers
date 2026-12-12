@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const accuracyLimitController = require('../controllers/accuracyLimitController.cjs');
-const { isAuthenticated } = require('../middlewares/authMiddleware');
+const { isAuthenticated, isAdmin } = require('../middlewares/authMiddleware');
 
 // Get all limits
 router.get('/', isAuthenticated, accuracyLimitController.getAllLimits);
@@ -10,9 +10,9 @@ router.get('/', isAuthenticated, accuracyLimitController.getAllLimits);
 router.get('/:coreType', isAuthenticated, accuracyLimitController.getLimitsByCoreType);
 
 // Create or Update limit
-router.post('/', isAuthenticated, accuracyLimitController.upsertLimit);
+router.post('/', isAdmin, accuracyLimitController.upsertLimit);
 
 // Delete limit
-router.delete('/:id', isAuthenticated, accuracyLimitController.deleteLimit);
+router.delete('/:id', isAdmin, accuracyLimitController.deleteLimit);
 
 module.exports = router;

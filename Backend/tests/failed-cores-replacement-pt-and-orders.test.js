@@ -1,3 +1,4 @@
+const { saveCoreReadings } = require('./helpers/workflow');
 const { startTestServer } = require('./helpers/testServer');
 const {
   buildCTOrderPayload,
@@ -106,6 +107,7 @@ describe('Failed Core Reuse-Fail Loop, Secondary Core Replacement, PT Final Fail
     await ctx.roles.core.agent.post('/api/metering-tests').send(
       buildCoreMeteringPayload({ orderId: ord._id, internalCoreIds: [oldCoreId], resultMode: 'P' })
     );
+    await saveCoreReadings(ctx, ord._id);
     await ctx.roles.core.agent.put(`/api/core-tests/approve/${ord._id}`);
 
     const unit = (await ctx.roles.secondary.agent.get(`/api/orders/${ord._id}/transformers`)).body[0];
@@ -219,7 +221,7 @@ describe('Failed Core Reuse-Fail Loop, Secondary Core Replacement, PT Final Fail
 
   it('verifies Order Skip-Core auto-start at secondary, Order quantity +/- sync, Reassign Tester, Delete Order, and Employee RBAC CRUD', async () => {
     // 1. Order without 'core' assignment starts directly at 'secondary'
-    const skipCoreRes = await ctx.roles.entry.agent.post('/api/create-order').send(
+    const skipCoreRes = await ctx.roles.admin.agent.post('/api/create-order').send(
       buildCTOrderPayload({
         quantity: 1,
         bypassApproval: true,

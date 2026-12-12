@@ -93,7 +93,7 @@ export function ClientOrdersView({
             transformerType: o.transformerType || o.type || 'N/A',
             quantity: o.quantity || 0,
             orderDate: o.createdAt?.split('T')[0] || new Date().toISOString().split('T')[0],
-            testStatus: o.status === 'Completed' ? 'Completed' : (o.status === 'Pending' ? 'Pending' : 'In Progress'),
+            testStatus: o.status?.toUpperCase() === 'COMPLETED' ? 'Completed' : (o.status === 'Pending' ? 'Pending' : 'In Progress'),
             testingStage: o.currentStage ? (o.currentStage.charAt(0).toUpperCase() + o.currentStage.slice(1) + ' Testing') : 'Order Created',
             completedTests: calculateCompletedTests(o), // Helper needed or mock for now
             totalTests: 4 // Core, Secondary, Primary, Final

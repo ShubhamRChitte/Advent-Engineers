@@ -1,3 +1,4 @@
+const { saveCoreReadings, saveStageReadings, completeHeating } = require('./helpers/workflow');
 const { startTestServer } = require('./helpers/testServer');
 const {
   buildCTOrderPayload,
@@ -44,6 +45,7 @@ describe('Failed Transformer Exhaustive Paths (Secondary Protection/PS, Primary 
     orderId = list.find((o) => o.jobId === jobId)._id;
 
     await ctx.roles.admin.agent.put(`/api/orders/${orderId}/approve`);
+    await saveCoreReadings(ctx, orderId);
     await ctx.roles.core.agent.put(`/api/core-tests/approve/${orderId}`);
 
     units = (await ctx.roles.secondary.agent.get(`/api/orders/${orderId}/transformers`)).body;
@@ -155,6 +157,7 @@ describe('Failed Transformer Exhaustive Paths (Secondary Protection/PS, Primary 
     const psCore = `PS-PRI-${jobId}`;
 
     // Advance unit from secondary to primary first
+    await saveStageReadings(ctx, unit, 'secondary');
     await ctx.roles.secondary.agent
       .put(`/api/transformers/${unit.uniqueId}/approve-stage`)
       .send({ stage: 'secondary', nextStage: 'primary' });
@@ -234,6 +237,7 @@ describe('Failed Transformer Exhaustive Paths (Secondary Protection/PS, Primary 
     await ctx.roles.heating.agent.post('/api/heating-record').send(buildHeatingRecordPayload(orderId, [unit], '11KV_CT'));
     await ctx.roles.heating.agent.put(`/api/heating-record/${orderId}/approve`).send({ type: 'CT' });
 
+    await saveStageReadings(ctx, unit, 'final');
     await ctx.roles.final.agent.post(`/api/final/${unit.uniqueId}`).send(buildFinalElectricalPayload());
     const finApprove = await ctx.roles.final.agent
       .put(`/api/transformers/${unit.uniqueId}/approve-stage`)
@@ -251,15 +255,19 @@ describe('Failed Transformer Exhaustive Paths (Secondary Protection/PS, Primary 
     const unitFinalApp = units[4];
 
     // Move unitPrimaryRej -> primary, unitFinalApp -> final
+    await saveStageReadings(ctx, unitPrimaryRej, 'secondary');
     await ctx.roles.secondary.agent
       .put(`/api/transformers/${unitPrimaryRej.uniqueId}/approve-stage`)
       .send({ stage: 'secondary', nextStage: 'primary' });
+    await saveStageReadings(ctx, unitFinalApp, 'secondary');
     await ctx.roles.secondary.agent
       .put(`/api/transformers/${unitFinalApp.uniqueId}/approve-stage`)
       .send({ stage: 'secondary', nextStage: 'primary' });
+    await saveStageReadings(ctx, unitFinalApp, 'primary');
     await ctx.roles.primary.agent
       .put(`/api/transformers/${unitFinalApp.uniqueId}/approve-stage`)
       .send({ stage: 'primary', nextStage: 'final' });
+    await completeHeating(ctx, unitFinalApp);
 
     // 1. Primary Testing Strict Approval REJECT -> lands in admin_review -> Admin approves retest back to primary
     const reqPriRej = await ctx.roles.primary.agent.post('/api/strict-approvals/request').send({
@@ -320,7 +328,7 @@ describe('Failed Transformer Exhaustive Paths (Secondary Protection/PS, Primary 
     const refreshedPri = (await ctx.roles.final.agent.get(`/api/orders/${orderId}/transformers`)).body.find(
       (u) => u.uniqueId === unitPrimaryRej.uniqueId
     );
-    expect(refreshedPri.currentStage).toBe('final');
+    expect(refreshedPri.currentStage).toBe('heating');
 
     // 3. Final Testing Strict Approval APPROVE -> moves directly to shipped
     await ctx.roles.final.agent.post('/api/strict-approvals/request').send({
@@ -394,9 +402,12 @@ describe('Failed Transformer Exhaustive Paths (Secondary Protection/PS, Primary 
     );
     expect(state.currentStage).toBe('primary');
 
+    await saveStageReadings(ctx, unit, 'primary');
     await ctx.roles.primary.agent
       .put(`/api/transformers/${unit.uniqueId}/approve-stage`)
       .send({ stage: 'primary', nextStage: 'final' });
+    await completeHeating(ctx, unit);
+    await saveStageReadings(ctx, unit, 'final');
     await ctx.roles.final.agent.post(`/api/final/${unit.uniqueId}`).send(buildFinalElectricalPayload());
     await ctx.roles.final.agent
       .put(`/api/transformers/${unit.uniqueId}/approve-stage`)

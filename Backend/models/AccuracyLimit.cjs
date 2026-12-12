@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 
 const accuracyLimitSchema = new mongoose.Schema({
+    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     transformerType: {
         type: String,
         enum: ['CT', 'PT'],

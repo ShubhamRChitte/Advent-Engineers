@@ -2,7 +2,7 @@ const passport = require('passport');
 
 const isAuthenticated = (req, res, next) => {
   // 1. Check Session (for browser requests)
-  if (req.isAuthenticated() && req.user) {
+  if (req.isAuthenticated() && req.user?.activeStatus) {
     return next();
   }
 
@@ -13,7 +13,7 @@ const isAuthenticated = (req, res, next) => {
       return next(err);
     }
     
-    if (user) {
+    if (user && user.activeStatus) {
       req.user = user;
       return next();
     }

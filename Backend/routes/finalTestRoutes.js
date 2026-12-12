@@ -33,9 +33,8 @@ router.get('/reports', isAuthenticated, async (req, res) => {
             .populate('orderId')
             .sort({ 'testHistory.final_test.timestamp': -1 });
 
-        // Temporarily sending debug data to the client if length is 0
         if (reports.length === 0) {
-            return res.json({ debugQuery: query, debugRole: user.role, reports: [] });
+            return res.json([]);
         }
         res.json(reports);
 
@@ -130,7 +129,7 @@ router.post('/:id', isAuthenticated, async (req, res) => {
         // Update transformer test history
         transformer.testHistory = transformer.testHistory || {};
         transformer.testHistory.final_test = {
-            ...transformer.testHistory.final_test,
+            ...(transformer.testHistory.final_test?.toObject() || {}),
             status: failedStage ? "Failed" : "In Progress",
             tester: testerName,
             polarityResult: payload.polarityResult,

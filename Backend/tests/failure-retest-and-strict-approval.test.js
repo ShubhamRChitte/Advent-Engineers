@@ -1,3 +1,4 @@
+const { saveCoreReadings } = require('./helpers/workflow');
 const { startTestServer } = require('./helpers/testServer');
 const {
   buildCTOrderPayload,
@@ -20,7 +21,7 @@ describe('Failure Branches, Retest Resolution, Strict Approvals (Approve & Rejec
   });
 
   it('sets up a 3-unit CT order directly approved and advanced to secondary stage', async () => {
-    const createRes = await ctx.roles.entry.agent
+    const createRes = await ctx.roles.admin.agent
       .post('/api/create-order')
       .send(buildCTOrderPayload({ quantity: 3, bypassApproval: true }));
     expect(createRes.status).toBe(201);
@@ -33,6 +34,7 @@ describe('Failure Branches, Retest Resolution, Strict Approvals (Approve & Rejec
     orderId = order._id;
 
     // Move units through core approval to secondary
+    await saveCoreReadings(ctx, orderId);
     const coreApprove = await ctx.roles.admin.agent.put(`/api/core-tests/approve/${orderId}`);
     expect(coreApprove.status).toBe(200);
 

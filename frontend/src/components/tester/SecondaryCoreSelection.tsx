@@ -293,10 +293,6 @@ export function SecondaryCoreSelection({ transformer: initialTransformer, onCore
 
 
       // Update transformer status so it waits for admin
-      await axios.put(`/transformers/${transformer.uniqueId}/approve-stage`, {
-        stage: 'secondary',
-        nextStage: 'admin_review' // Sending to a pending admin review stage
-      }, { withCredentials: true });
 
       toast.success("Strict Approval Requested! Reasons: " + finalReason);
       if (onEndTimer) await onEndTimer(); // Stop the CT timer on strict approval

@@ -385,47 +385,28 @@ exports.getAssignedToOrder = async (req, res) => {
 
 exports.assignToOrder = async (req, res) => {
   try {
-    const { orderId, coreType, coreIds } = req.body;
-
-    let normalizedType = coreType;
-    if (coreType) {
-      const lower = coreType.toLowerCase();
-      if (lower === 'metering') normalizedType = 'Metering';
-      else if (lower === 'ps') normalizedType = 'PS';
-      else if (lower === 'protection') normalizedType = 'Protection';
+    const { orderId, coreType, coreIds = [] } = req.body;
+    const normalizedType = { metering: 'Metering', protection: 'Protection', ps: 'PS' }[String(coreType).toLowerCase()];
+    if (!normalizedType || !Array.isArray(coreIds) || new Set(coreIds).size !== coreIds.length) {
+      return res.status(400).json({ success: false, message: 'Select a valid core type and unique core IDs.' });
     }
-
-    // 1. Release currently reserved ready stock cores of this type for this order (never release 'used' cores)
-    await ReadyTransformer.updateMany(
-      { linkedOrderId: orderId, coreType: normalizedType, status: "reserved" },
-      { $set: { linkedOrderId: null, status: "available" } }
-    );
-
-    // 2. Assign the new selection (only if available or already reserved for this order — never steal from another order)
-    if (coreIds && coreIds.length > 0) {
-      const assignResult = await ReadyTransformer.updateMany(
-        {
-          coreId: { $in: coreIds },
-          coreType: normalizedType,
-          $or: [
-            { status: "available" },
-            { linkedOrderId: orderId, status: "reserved" }
-          ]
-        },
-        { $set: { linkedOrderId: orderId, status: "reserved", reservationExpiresAt: null } }
-      );
-      if (assignResult.matchedCount < coreIds.length) {
-        return res.status(409).json({
-          success: false,
-          message: "One or more selected cores are no longer available. Please refresh and try again."
-        });
+    if (!await require('../models/OrderModel').OrderModel.exists({ _id: orderId })) return res.status(404).json({ success: false, message: 'Order not found.' });
+    await ReadyTransformer.db.transaction(async session => {
+      if (coreIds.length) {
+        const result = await ReadyTransformer.updateMany({
+          coreId: { $in: coreIds }, coreType: normalizedType,
+          $or: [{ status: 'available' }, { linkedOrderId: orderId, status: 'reserved' }]
+        }, { $set: { linkedOrderId: orderId, status: 'reserved', reservationExpiresAt: null } }, { session });
+        if (result.matchedCount !== coreIds.length) throw Object.assign(new Error('One or more selected cores are no longer available. Refresh and try again.'), { status: 409 });
       }
-    }
-
-    if (global.io) global.io.emit("readyStockUpdated");
-    res.status(200).json({ success: true, message: "Cores assigned to order successfully" });
+      await ReadyTransformer.updateMany({
+        linkedOrderId: orderId, coreType: normalizedType, status: 'reserved', coreId: { $nin: coreIds }
+      }, { $set: { linkedOrderId: null, status: 'available' } }, { session });
+    });
+    if (global.io) global.io.emit('readyStockUpdated');
+    res.json({ success: true, message: 'Cores assigned to order successfully' });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(err.status || 500).json({ success: false, message: err.message });
   }
 };
 

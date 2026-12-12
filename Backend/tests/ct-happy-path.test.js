@@ -169,7 +169,7 @@ describe('CT Full Pipeline Happy Path (Order Creation -> Core -> Secondary -> Pr
       const approveStageRes = await ctx.roles.secondary.agent
         .put(`/api/transformers/${unit.uniqueId}/approve-stage`)
         .send({ stage: 'secondary', nextStage: 'primary' });
-      expect(approveStageRes.status).toBe(200);
+      expect(approveStageRes.status, JSON.stringify(approveStageRes.body)).toBe(200);
       expect(approveStageRes.body.success).toBe(true);
     }
 
@@ -210,7 +210,7 @@ describe('CT Full Pipeline Happy Path (Order Creation -> Core -> Secondary -> Pr
       const approvePri = await ctx.roles.primary.agent
         .put(`/api/transformers/${unit.uniqueId}/approve-stage`)
         .send({ stage: 'primary', nextStage: 'heating' });
-      expect(approvePri.status).toBe(200);
+      expect(approvePri.status, JSON.stringify(approvePri.body)).toBe(200);
     }
 
     const priReports = await ctx.roles.primary.agent.get('/api/after-primary/reports');

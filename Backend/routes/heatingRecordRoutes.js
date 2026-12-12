@@ -229,6 +229,12 @@ router.put('/:orderId/approve', isAuthenticated, async (req, res) => {
             return res.status(404).json({ success: false, message: 'Heating record not found for this order' });
         }
 
+        const departments = req.user.departments?.length ? req.user.departments : [req.user.department];
+        if (req.user.designation !== 'Admin' && !departments.includes('Heating')) return res.status(403).json({ success: false, message: 'Heating operator access required.' });
+        if (!record.blocks.length || record.blocks.some(b => !b.processSteps.length || b.processSteps.some(s => !s.startDate || !s.startTime || !s.endDate || !s.endTime))) {
+            return res.status(409).json({ success: false, message: 'Complete the heating process record before approval.' });
+        }
+
         // 1. Update HeatingRecordModel status
         record.status = 'Completed';
         await record.save();
@@ -244,13 +250,10 @@ router.put('/:orderId/approve', isAuthenticated, async (req, res) => {
 
         if (order) {
             console.log(`[DEBUG] Transitioning Order ${order.jobId} from ${order.currentStage} to 'final' after heating approval.`);
-            order.currentStage = 'final';
-            if (!order.completionStages) order.completionStages = {};
-            order.completionStages.heating = true;
-            await order.save();
-
-            // 3. Update all Transformers associated with this order
+            // Approve only the units covered by this record, never other units in the order.
             const transformers = await TransformerModel.find({ 
+                currentStage: 'heating',
+                uniqueId: { $in: record.blocks.map(b => b.serialNumber) },
                 $or: [
                     { orderId: order._id },
                     { jobId: order.jobId }
@@ -268,6 +271,13 @@ router.put('/:orderId/approve', isAuthenticated, async (req, res) => {
                 }
                 
                 await t.save();
+            }
+
+            const remaining = await TransformerModel.countDocuments({ orderId: order._id, currentStage: { $nin: ['final', 'shipped'] } });
+            if (remaining === 0) {
+                order.currentStage = 'final';
+                order.completionStages.heating = true;
+                await order.save();
             }
 
             // 4. Notify next stage testers (Final Test Stage)

@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { isAuthenticated } = require('../middlewares/authMiddleware');
+const { isAuthenticated, isAdmin } = require('../middlewares/authMiddleware');
 const { upload } = require('../config/cloudinary');
 const {
   createOrder,
@@ -30,7 +30,7 @@ const handleUpload = (req, res, next) => {
 };
 
 router.post('/create-order', isAuthenticated, handleUpload, createOrder);
-router.put('/orders/:orderId/approve', isAuthenticated, approveOrder);
+router.put('/orders/:orderId/approve', isAdmin, approveOrder);
 router.put('/orders/:orderId/reassign', isAuthenticated, reassignTester);
 router.put('/orders/:orderId', isAuthenticated, updateOrder);
 router.delete('/orders/:orderId', isAuthenticated, deleteOrder);

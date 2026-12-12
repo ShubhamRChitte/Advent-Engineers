@@ -14,6 +14,8 @@ const SecondaryMeteringTestSchema = new mongoose.Schema({
     // Structure to store dynamic ratio table data
     metering_results: [
         {
+            internalCoreNo: String,
+            accuracyClass: String,
             ratioValue: { type: String }, // e.g. "200/1"
             rows: [
                 {

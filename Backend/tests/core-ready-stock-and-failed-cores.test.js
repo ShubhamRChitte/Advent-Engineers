@@ -1,3 +1,4 @@
+const { saveCoreReadings } = require('./helpers/workflow');
 const { startTestServer } = require('./helpers/testServer');
 const {
   buildCTOrderPayload,
@@ -201,6 +202,7 @@ describe('Pre-Test Batch, Ready Stock Lifecycle, Concurrency Guard, Failed Cores
     expect(assignB.status).toBe(409);
 
     // Approve Order A core stage -> linked Ready Stock status becomes 'used'
+    await saveCoreReadings(ctx, orderAId);
     const approveCoreA = await ctx.roles.core.agent.put(`/api/core-tests/approve/${orderAId}`);
     expect(approveCoreA.status).toBe(200);
 
@@ -211,6 +213,24 @@ describe('Pre-Test Batch, Ready Stock Lifecycle, Concurrency Guard, Failed Cores
     const usedCore = items.find((c) => c.coreId === targetCoreIdStr);
     expect(usedCore).toBeTruthy();
     expect(usedCore.status).toBe('used');
+  });
+
+  it('reserves a core for exactly one simultaneous requester and rolls back partial selection failures', async () => {
+    const ReadyStock = require('../models/ReadyTransformerModel');
+    for (const coreId of ['RACE-CORE', 'PREVIOUS-CORE', 'FREE-CORE']) {
+      const created = await ctx.roles.core.agent.post('/api/ready-transformers/add').send({ coreId, coreType: 'Metering', specifications: { turns: '100' }, testResults: { result: 'P' } });
+      expect(created.status).toBe(201);
+    }
+    const reserve = (orderId, coreIds) => ctx.roles.core.agent.post('/api/ready-transformers/assign-to-order').send({ orderId, coreType: 'Metering', coreIds });
+    const raced = await Promise.all([reserve(orderAId, ['RACE-CORE']), reserve(orderBId, ['RACE-CORE'])]);
+    expect(raced.map(r => r.status).sort()).toEqual([200, 409]);
+    const winner = (await ReadyStock.findOne({ coreId: 'RACE-CORE' })).linkedOrderId.toString();
+    const loser = winner === String(orderAId) ? orderBId : orderAId;
+    expect((await reserve(loser, ['PREVIOUS-CORE'])).status).toBe(200);
+    expect((await reserve(loser, ['FREE-CORE', 'RACE-CORE'])).status).toBe(409);
+    expect((await ReadyStock.findOne({ coreId: 'PREVIOUS-CORE' })).status).toBe('reserved');
+    expect((await ReadyStock.findOne({ coreId: 'FREE-CORE' })).status).toBe('available');
+    expect((await ReadyStock.findOne({ coreId: 'RACE-CORE' })).linkedOrderId.toString()).toBe(winner);
   });
 
   it('exercises Failed Cores reuse, Ready Stock retest failure (READY_STOCK_RETEST), return-to-vendor, undo-return, and Return Form generation', async () => {

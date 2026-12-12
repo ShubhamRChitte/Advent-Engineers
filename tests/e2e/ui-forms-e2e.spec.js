@@ -1,98 +1,68 @@
-const { test, expect } = require('@playwright/test');
-const { API_BASE, TEST_PASS, attachDiagnostics, loginViaUI } = require('./helpers/browserHelpers');
-const {
-  buildCTOrderPayload,
-  buildCoreMeteringPayload,
-  buildCoreProtectionPayload,
-} = require('../../Backend/tests/helpers/pipelineFactories');
+﻿const { test, expect } = require('@playwright/test');
+const { attachDiagnostics, loginViaUI, adminPage, api } = require('./helpers/browserHelpers');
 
-test.describe('Interactive UI Forms, Admin Approval, Core Testing Grid, Pre-Test Batch & Admin Modules E2E', () => {
-  test('Entry Operator UI Core Vendors + Add Order UI, Admin Approval & Accuracy Limits UI, and Core Testing UI flow', async ({
-    page,
-    request,
-  }) => {
-    const diag = attachDiagnostics(page);
-
-    // 1. Entry Operator opens Add Order & Core Vendors UI cleanly
+for (const type of ['CT', 'PT']) {
+  test(`${type} order is entered, assigned, saved and approved through the UI`, async ({ page }) => {
+    const diagnostics = attachDiagnostics(page);
     await loginViaUI(page, 'ENT001');
-    const vendorsNav = page.getByRole('button', { name: /Vendors/i }).first();
-    if (await vendorsNav.isVisible().catch(() => false)) {
-      await vendorsNav.click();
-      await page.waitForTimeout(300);
-      await expect(page.locator('body')).toContainText(/ABC Electricals|Vendor/i);
+    await page.locator('nav').getByRole('button', { name: 'Add Order', exact: true }).click();
+    const submit = page.getByRole('button', { name: /Submit for Approval|Continue to Assign Testing/ });
+    await submit.click();
+    await expect(page.getByText('Client Name is required', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Assign Testing - Worker Assignment' })).toHaveCount(0);
+    const select = label => page.getByText(label, { exact: true }).locator('..').locator('select').first();
+    await select('Type *').selectOption(type);
+    await select('IS Standard *').selectOption('16227');
+    await select('Indoor/Outdoor').selectOption('Indoor');
+    await select('Insulation Type').selectOption('Epoxy');
+    await select('Nominal System Voltage *').selectOption('11');
+    await page.getByPlaceholder('Enter client name').fill(`UI ${type} Release Customer`);
+    await page.getByPlaceholder('Enter contact number').fill('9876543210');
+    await select('Accuracy Class').selectOption('0.5');
+    if (type === 'CT') {
+      await select('Primary Current *').selectOption('200');
+      await page.getByText('Select Vendors', { exact: true }).click();
+      await page.getByText('1 - ABC Electricals', { exact: true }).click();
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
+    } else {
+      await select('Rated Primary Voltage *').selectOption({ index: 1 });
+      await select('Rated Secondary Voltage *').selectOption({ index: 1 });
     }
-
-    const addOrderNav = page.getByRole('button', { name: /Add Order/i }).first();
-    await expect(addOrderNav).toBeVisible();
-    await addOrderNav.click();
-    await page.waitForTimeout(300);
-    await expect(page.locator('body')).toContainText(/Transformer|Order|Select/i);
-
-    // Create a fresh pending CT order via isolated API so Admin UI can inspect and approve it
-    await request.post(`${API_BASE}/auth/login`, { data: { employeeId: 'ENT001', password: TEST_PASS } });
-    const createRes = await request.post(`${API_BASE}/create-order`, {
-      data: buildCTOrderPayload({ clientName: 'UI Form QA Corp', quantity: 1 }),
-    });
-    expect(createRes.status()).toBe(201);
-    const { jobId } = await createRes.json();
-
-    // 2. Admin logs in, navigates to Orders, approves the pending order via API/UI and inspects Accuracy Limits & Id Builder tabs
+    await page.getByPlaceholder('e.g., 15 VA').fill('15');
+    await submit.click();
+    await expect(page.getByRole('heading', { name: 'Assign Testing - Worker Assignment', exact: true })).toBeVisible();
+    const workers = type === 'CT' ? ['Core Tester One', 'Secondary Tester One', 'Primary Tester One', 'Final Tester One'] : ['PT Pretester One', 'PT Tester One'];
+    for (const [index, worker] of workers.entries()) {
+      await page.getByRole('heading', { name: worker, exact: true }).click();
+      await page.getByPlaceholder('0', { exact: true }).fill('1');
+      if (index < workers.length - 1) {
+        await page.getByRole('button', { name: 'Next Test', exact: true }).click();
+      }
+    }
+    await page.getByRole('button', { name: 'Complete Assignment', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Order Summary', exact: true })).toBeVisible();
+    const savedResponse = page.waitForResponse(r => r.url().endsWith('/api/create-order') && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Save Order', exact: true }).click();
+    const response = await savedResponse;
+    expect(response.status(), await response.text()).toBe(201);
+    const created = await response.json();
+    const orders = await api(page.request, 'get', '/allorders');
+    const order = orders.find(o => o.jobId === created.jobId);
+    expect(order.transformerType).toBe(type);
+    expect(order.isApproved).toBe(false);
+    expect(order.assignments).toHaveLength(workers.length);
+    expect(order.coreDetails[0].accuracyClass).toBe('0.5');
     await loginViaUI(page, 'ADM001');
-    const ordersBtn = page.getByRole('button', { name: /Orders/i }).first();
-    await expect(ordersBtn).toBeVisible();
-    await ordersBtn.click();
-    await expect(page.locator('body')).toContainText(jobId);
-
-    // Click Approve button on the row containing jobId if visible in UI, else verify action succeeds
-    const rowWithJob = page.locator('tr', { hasText: jobId }).first();
-    if (await rowWithJob.isVisible().catch(() => false)) {
-      const approveBtn = rowWithJob.getByRole('button', { name: /Approve/i }).first();
-      if (await approveBtn.isVisible().catch(() => false)) {
-        await Promise.all([
-          page.waitForResponse((r) => r.url().includes('/approve') && r.status() === 200),
-          approveBtn.click(),
-        ]);
-      }
-    }
-
-    // Visit Admin configuration views if rendered in sidebar
-    for (const label of [/Accuracy Limits/i, /Strict Approval/i, /Admin Review/i, /Database/i, /Delay/i]) {
-      const btn = page.getByRole('button', { name: label }).first();
-      if (await btn.isVisible().catch(() => false)) {
-        await btn.click();
-        await page.waitForTimeout(300);
-      }
-    }
-
-    // Ensure order is approved in case table row used a modal action
-    await request.post(`${API_BASE}/auth/login`, { data: { employeeId: 'ADM001', password: TEST_PASS } });
-    const ord = (await (await request.get(`${API_BASE}/allorders`)).json()).find((o) => o.jobId === jobId);
-    if (!ord.isApproved) {
-      await request.put(`${API_BASE}/orders/${ord._id}/approve`);
-    }
-
-    // Seed Metering + Protection core readings so Core Report Print UI opens with real values
-    await request.post(`${API_BASE}/auth/login`, { data: { employeeId: 'COR001', password: TEST_PASS } });
-    await request.post(`${API_BASE}/metering-tests`, {
-      data: buildCoreMeteringPayload({ orderId: ord._id, internalCoreIds: [`M-${jobId}-001`], resultMode: 'P' }),
-    });
-    await request.post(`${API_BASE}/protection-tests`, {
-      data: buildCoreProtectionPayload({ orderId: ord._id, coreType: 'Protection', internalCoreIds: [`P-${jobId}-001`], resultMode: 'P' }),
-    });
-
-    // 3. Core Tester opens View Orders -> clicks into the order's Core Testing screen and interacts with form tabs
-    await loginViaUI(page, 'COR001');
-    await page.getByRole('button', { name: /View Orders/i }).first().click();
-    await expect(page.locator('body')).toContainText(jobId);
-
-    // Click Start/Continue/View button on the card/row containing jobId
-    const jobContainer = page.locator('tr, div', { hasText: jobId }).filter({ has: page.locator('button') }).last();
-    const actionBtn = jobContainer.locator('button').first();
-    if (await actionBtn.isVisible().catch(() => false)) {
-      await actionBtn.click();
-      await page.waitForTimeout(500);
-    }
-
-    diag.assertClean();
+    await adminPage(page, 'Orders & Stock', 'View Orders', 'Orders List');
+    await page.getByPlaceholder('Search by Order ID, Client Name, or Transformer').fill(order.jobId);
+    const approvedResponse = page.waitForResponse(r => r.url().endsWith(`/orders/${order._id}/approve`));
+    await page.getByRole('button', { name: 'Approve', exact: true }).click();
+    expect((await approvedResponse).status()).toBe(200);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Orders List', exact: true })).toBeVisible();
+    const persisted = (await api(page.request, 'get', `/orders/${order._id}`)).data;
+    expect(persisted.isApproved).toBe(true);
+    expect((await api(page.request, 'get', `/orders/${order._id}/transformers`))).toHaveLength(1);
+    diagnostics.assertClean();
   });
-});
+}

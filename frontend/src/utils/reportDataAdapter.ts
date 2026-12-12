@@ -205,7 +205,7 @@ export function fromPrintableCoreReportProps(input: PrintableCoreReportInput): U
   const tataRef = order?.tataRef || '';
 
   return {
-    reportDate: new Date(order?.updatedAt || new Date()).toLocaleDateString('en-GB'),
+    reportDate: coreData.tableData?.find((row: any) => row.date)?.date || 'Not recorded',
     orderId: order?.jobId || '',
     clientName: order?.clientName || order?.client || '',
     batchId: order?.jobId ? `JOB-${new Date(order?.createdAt || new Date()).getFullYear()}-${(order?.jobId || '').slice(-3)}` : '',
@@ -224,8 +224,8 @@ export function fromPrintableCoreReportProps(input: PrintableCoreReportInput): U
 
     bsatColumns,
     rows,
-    testedBy: coreData.testedBy || 'Rahul Sharma',
-    authorizedSignatory: 'Rahul Sharma',
+    testedBy: coreData.testedBy || 'Not recorded',
+    authorizedSignatory: coreData.authorizedSignatory || 'Not recorded',
   };
 }
 

@@ -13,7 +13,7 @@ module.exports = (passport) => {
                 try {
                     const upperEmployeeId = employeeId ? employeeId.toUpperCase() : employeeId;
                     const user = await UserModel.findOne({ employeeId: upperEmployeeId });
-                    if (!user) {
+                    if (!user || !user.activeStatus) {
                         return done(null, false, { message: "User not found" });
                     }
 
@@ -44,7 +44,7 @@ module.exports = (passport) => {
         new JwtStrategy(opts, async (jwt_payload, done) => {
             try {
                 const user = await UserModel.findById(jwt_payload.id);
-                if (user) {
+                if (user && user.activeStatus) {
                     return done(null, user);
                 }
                 return done(null, false);
@@ -61,7 +61,7 @@ module.exports = (passport) => {
     passport.deserializeUser(async (id, done) => {
         try {
             const user = await UserModel.findById(id);
-            done(null, user);
+            done(null, user && user.activeStatus ? user : false);
         } catch (err) {
             done(err);
         }

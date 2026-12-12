@@ -637,11 +637,6 @@ export function SecondaryTransformersList({ order, onStartTest, onBack, onRefres
                                   requestedBy: transformer.testHistory?.secondary_test?.tester || JSON.parse(localStorage.getItem('user') || '{}').name || 'Testing Engineer'
                                 }, { withCredentials: true });
 
-                                await axios.put(`/transformers/${transformer.uniqueId}/approve-stage`, { 
-                                  stage: 'secondary', 
-                                  nextStage: 'admin_review' 
-                                }, { withCredentials: true });
-
                                 toast.success("Strict Approval Requested!");
                                 fetchTransformers();
                               } catch (err) {

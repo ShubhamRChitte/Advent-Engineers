@@ -29,6 +29,7 @@ async function boot() {
 
   const shutdown = async () => {
     console.log('[E2E Backend] Shutting down...');
+    await server.sessionStore.close();
     try {
       if (server.io) await new Promise((r) => server.io.close(() => r()));
     } catch (_) {}

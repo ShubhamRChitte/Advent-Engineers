@@ -502,11 +502,6 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
         requestedBy: userName || 'Testing Engineer'
       }, { withCredentials: true });
 
-      await axios.put(`/transformers/${transformer.uniqueId}/approve-stage`, { 
-        stage: 'secondary', 
-        nextStage: 'admin_review' 
-      }, { withCredentials: true });
-
       toast.success("Strict Approval Requested!");
       fetchData();
     } catch (err) {

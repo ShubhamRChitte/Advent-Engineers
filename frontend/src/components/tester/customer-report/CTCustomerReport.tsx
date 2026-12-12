@@ -1,4 +1,5 @@
 import React from 'react';
+import { reportMetadata, recordedDate } from '@/utils/reportMetadata';
 import { CTPage1Overview } from './CTPage1Overview';
 import { CTPage2TestDetails } from './CTPage2TestDetails';
 import { CTPage3Results } from './CTPage3Results';
@@ -69,15 +70,10 @@ const PRINT_STYLE = `
 `;
 
 export function CTCustomerReport({ order, transformer, reportData, user, printRef }: CTCustomerReportProps) {
-  const today = new Date().toLocaleDateString('en-GB').replace(/\//g, '.');
-  const testDate = reportData?.date || today;
+  const { testDate, preparedBy, checkedBy, authorisedBy } = reportMetadata(reportData);
   const reportNo = order?.jobId
     ? `AEPL/TR/${order.jobId.replace('JOB-', '').replace('-', '/')}`
-    : 'AEPL/TR/25-26/02';
-
-  const preparedBy = reportData?.testedBy || user?.name || 'Kanchan Sirsat';
-  const checkedBy = 'M. Ali';
-  const authorisedBy = 'M. Ali';
+    : 'Not recorded';
 
   const sharedSig = {
     preparedBy, preparedByTitle: 'Testing Engineer',
@@ -88,19 +84,19 @@ export function CTCustomerReport({ order, transformer, reportData, user, printRe
   const page1Props = {
     reportNo,
     date: testDate,
-    customerName: order?.clientName || 'Advent Engineers',
-    customerAddress: 'A-12, Midc Malegaon, Sinnar, Nashik',
-    customerRef: order?.customerRef || today,
-    receiptDate: order?.receiptDate || today,
+    customerName: order?.clientName || 'Not recorded',
+    customerAddress: order?.customerAddress || 'Not recorded',
+    customerRef: order?.customerRef || 'Not recorded',
+    receiptDate: recordedDate(order?.receiptDate),
     tsrfNo: `AEPL/TSRF/${reportNo.split('/').slice(-2).join('/')}`,
-    sampleIdNo: transformer?.uniqueId || 'AEPL/ID/25-26/02-01',
+    sampleIdNo: transformer?.uniqueId || 'Not recorded',
     productName: 'Current Transformer',
-    ratedVoltage: order?.voltageRating ? `${order.voltageRating} KV` : '33 KV',
-    stc: order?.stc || '26.2KA for 1 sec',
-    ctRatio: order?.ratio?.[0] || '200/1A',
-    ctSpecification: `${order?.burden || '15'}VA, ${order?.accuracyClass || '0.2S'}`,
-    bil: order?.bil || '36KV/70KVrms/170KVp',
-    srNo: transformer?.uniqueId || 'AE-16736',
+    ratedVoltage: order?.voltageRating || 'Not recorded',
+    stc: order?.stc || 'Not recorded',
+    ctRatio: order?.ratio?.[0] || 'Not recorded',
+    ctSpecification: `${order?.burden ?? 'Not recorded'}VA, ${order?.accuracyClass || order?.coreDetails?.find((c: any) => c.coreType === 'Metering')?.accuracyClass || 'Not recorded'}`,
+    bil: order?.bil || 'Not recorded',
+    srNo: transformer?.uniqueId || 'Not recorded',
     make: 'Advent Engineers',
     drgNo: order?.drgNo || '-',
     ...sharedSig
@@ -116,9 +112,9 @@ export function CTCustomerReport({ order, transformer, reportData, user, printRe
       <CTPage3Results 
         reportNo={reportNo} 
         date={testDate}
-        ctRatio={order?.ratio?.[0] || '200/1A'}
-        burden={`${order?.burden || '15'}VA`}
-        accuracyClass={order?.accuracyClass || '0.2S'}
+        ctRatio={order?.ratio?.[0] || 'Not recorded'}
+        burden={`${order?.burden ?? 'Not recorded'}VA`}
+        accuracyClass={order?.accuracyClass || order?.coreDetails?.find((c: any) => c.coreType === 'Metering')?.accuracyClass || 'Not recorded'}
         reportData={reportData}
         {...sharedSig} 
       />

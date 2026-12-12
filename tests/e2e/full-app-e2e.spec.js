@@ -1,180 +1,102 @@
-const { test, expect } = require('@playwright/test');
-const { API_BASE, TEST_PASS, attachDiagnostics, loginViaUI } = require('./helpers/browserHelpers');
-const {
-  buildCTOrderPayload,
-  buildPTOrderPayload,
-  buildCoreMeteringPayload,
-  buildCoreProtectionPayload,
-  buildMeteringResultBlocks,
-  buildProtectionResults,
-  buildPSResults,
-  buildHeatingRecordPayload,
-  buildFinalElectricalPayload,
-} = require('../../Backend/tests/helpers/pipelineFactories');
+﻿const { test, expect } = require('@playwright/test');
+const { TEST_PASS, attachDiagnostics, loginViaUI, api, adminPage } = require('./helpers/browserHelpers');
+const { buildCTOrderPayload, buildPTOrderPayload, buildCoreMeteringPayload, buildCoreProtectionPayload,
+  buildMeteringResultBlocks, buildProtectionResults, buildPSResults, buildHeatingRecordPayload, buildFinalElectricalPayload } = require('../../Backend/tests/helpers/pipelineFactories');
 
-test.describe('Advent Engineers End-to-End Isolated Browser Pipeline Verification', () => {
-  test('Entry Operator login, Admin dashboard, Order approval, Core Testing UI, and Final Report rendering run cleanly against isolated backend', async ({
-    page,
-    request,
-  }) => {
-    const diag = attachDiagnostics(page);
-
-    // 1. Verify UI login as Entry Operator -> Admin Approval flow
-    await loginViaUI(page, 'ENT001');
-    await expect(page.locator('body')).toContainText(/Order|Entry|Create/i);
-
-    // Create a CT Order via isolated test API as ENT001 (so we can approve it live via Admin UI / verify full pipeline)
-    const entLogin = await request.post(`${API_BASE}/auth/login`, {
-      data: { employeeId: 'ENT001', password: TEST_PASS },
-    });
-    expect(entLogin.ok()).toBeTruthy();
-
-    const createOrderRes = await request.post(`${API_BASE}/create-order`, {
-      data: buildCTOrderPayload({
-        clientName: 'E2E Automated Grid Client',
-        quantity: 1,
-      }),
-    });
-    expect(createOrderRes.status()).toBe(201);
-    const { jobId } = await createOrderRes.json();
-
-    // 2. Log in as Admin via UI -> verify Admin Dashboard & Orders list show the new order
-    await loginViaUI(page, 'ADM001');
-    await expect(page.locator('body')).toContainText(/Dashboard|Orders|Admin/i);
-
-    // Navigate to Orders view if button/tab is visible and check order presence + approve via UI or API
-    const ordersTab = page.getByRole('button', { name: /Orders/i }).first();
-    if (await ordersTab.isVisible().catch(() => false)) {
-      await ordersTab.click();
-      await page.waitForTimeout(500);
-      await expect(page.locator('body')).toContainText(jobId);
+test('CT pipeline persists all stages, renders real customer report metadata, and logs out permanently', async ({ page, request }) => {
+  const diagnostics = attachDiagnostics(page);
+  const login = employeeId => api(request, 'post', '/auth/login', { employeeId, password: TEST_PASS });
+  await login('ENT001');
+  const created = await api(request, 'post', '/create-order', buildCTOrderPayload({ clientName: 'Browser CT Reference', quantity: 1 }));
+  await login('ADM001');
+  const order = (await api(request, 'get', '/allorders')).find(o => o.jobId === created.jobId);
+  await api(request, 'put', `/orders/${order._id}/approve`);
+  const unit = (await api(request, 'get', `/orders/${order._id}/transformers`))[0];
+  await login('COR001');
+  const m = `M-${unit.uniqueId}`, p = `P-${unit.uniqueId}`, ps = `PS-${unit.uniqueId}`;
+  await api(request, 'post', '/metering-tests', buildCoreMeteringPayload({ orderId: order._id, internalCoreIds: [m] }));
+  for (const [coreType, id] of [['Protection', p], ['PS', ps]]) {
+    await api(request, 'post', '/protection-tests', buildCoreProtectionPayload({ orderId: order._id, coreType, internalCoreIds: [id] }));
+  }
+  await api(request, 'put', `/core-tests/approve/${order._id}`);
+  for (const [stage, employeeId, tester] of [['secondary', 'SEC001', 'Secondary Tester One'], ['primary', 'PRI001', 'Primary Tester One'], ['final', 'FIN001', 'Final Tester One']]) {
+    await login(employeeId);
+    for (const [type, id, values] of [['metering', m, buildMeteringResultBlocks({ pass: true })], ['protection', p, buildProtectionResults({ pass: true })], ['ps', ps, buildPSResults({ pass: true })]]) {
+      await api(request, 'post', `/transformer-${stage}-${type}-tests`, { uniqueId: unit.uniqueId, orderId: order._id, coreId: id, tester, status: 'Pass', [`${type}_results`]: values });
     }
-
-    // Approve order via isolated API (as Admin context) & create a Pre-Test Batch so Core Testing UI has both
-    await request.post(`${API_BASE}/auth/login`, {
-      data: { employeeId: 'ADM001', password: TEST_PASS },
-    });
-    const ordersList = await (await request.get(`${API_BASE}/allorders`)).json();
-    const order = ordersList.find((o) => o.jobId === jobId);
-    expect(order).toBeTruthy();
-
-    const approveRes = await request.put(`${API_BASE}/orders/${order._id}/approve`);
-    expect(approveRes.ok()).toBeTruthy();
-
-    // 3. Log in as Core Tester in UI -> open View Orders, Core Assignment, Ready Stock & Failed Cores
-    await loginViaUI(page, 'COR001');
-    await expect(page.locator('body')).toContainText(/Core Testing Dashboard/i);
-
-    const viewOrdersBtn = page.getByRole('button', { name: /View Orders/i }).first();
-    await expect(viewOrdersBtn).toBeVisible();
-    await viewOrdersBtn.click();
-    await expect(page.locator('body')).toContainText(jobId);
-
-    for (const label of [/Core Assignment/i, /Ready Stock/i, /Failed Cores/i, /View Orders/i]) {
-      const nav = page.getByRole('button', { name: label }).first();
-      if (await nav.isVisible().catch(() => false)) {
-        await nav.click();
-        await page.waitForTimeout(300);
-      }
+    if (stage === 'secondary') await api(request, 'put', `/transformers/${unit.uniqueId}/assign-secondary-cores`, { meteringCoreId: m, protectionCoreId: p, psCoreId: ps });
+    if (stage === 'final') await api(request, 'post', `/final/${unit.uniqueId}`, buildFinalElectricalPayload());
+    await api(request, 'put', `/transformers/${unit.uniqueId}/approve-stage`, { stage });
+    if (stage === 'primary') {
+      await login('HET001');
+      await api(request, 'post', '/heating-record', buildHeatingRecordPayload(order._id, [unit], '11KV_CT'));
+      await api(request, 'put', `/heating-record/${order._id}/approve`, { type: 'CT' });
     }
+  }
+  const saved = (await api(request, 'get', `/orders/${order._id}/transformers`))[0];
+  expect(saved.currentStage).toBe('shipped');
+  expect(saved.testHistory.final_test.metering_results).toHaveLength(1);
+  expect((await api(request, 'get', `/orders/${order._id}`)).data.status).toBe('COMPLETED');
+  await loginViaUI(page, 'ADM001');
+  await adminPage(page, 'Reports & Tracking', 'Customer Reports', 'CT Customer Reports');
+  await page.getByPlaceholder('Search Job ID or Transformer ID...').fill(order.jobId);
+  await page.getByRole('button', { name: 'View Transformers', exact: true }).click();
+  await page.getByRole('button', { name: 'View Customer Report', exact: true }).click();
+  await expect(page.locator('#ct-customer-report')).toContainText(unit.uniqueId);
+  await expect(page.locator('#ct-customer-report')).toContainText('Final Tester One');
+  await expect(page.locator('#ct-customer-report')).not.toContainText('Kanchan Sirsat');
+  await expect(page.locator('#ct-customer-report')).not.toContainText('Invalid Date');
+  await page.getByRole('button', { name: /log ?out/i }).click();
+  await expect(page.getByRole('button', { name: 'Login', exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Login', exact: true })).toBeVisible();
+  diagnostics.assertClean();
+});
 
-    // Complete CT pipeline via APIs through Final so Report page can be rendered in Admin UI
-    await request.post(`${API_BASE}/auth/login`, {
-      data: { employeeId: 'COR001', password: TEST_PASS },
-    });
-    const mId = `M-${jobId}-001`;
-    const pId = `P-${jobId}-001`;
-    const psId = `PS-${jobId}-001`;
-    await request.post(`${API_BASE}/metering-tests`, {
-      data: buildCoreMeteringPayload({ orderId: order._id, internalCoreIds: [mId], resultMode: 'P' }),
-    });
-    await request.post(`${API_BASE}/protection-tests`, {
-      data: buildCoreProtectionPayload({ orderId: order._id, coreType: 'Protection', internalCoreIds: [pId], resultMode: 'P' }),
-    });
-    await request.post(`${API_BASE}/protection-tests`, {
-      data: buildCoreProtectionPayload({ orderId: order._id, coreType: 'PS', internalCoreIds: [psId], resultMode: 'P' }),
-    });
-    await request.put(`${API_BASE}/core-tests/approve/${order._id}`);
+test('every operational role logs in to its own dashboard and survives refresh', async ({ page, request }) => {
+  const diagnostics = attachDiagnostics(page);
+  await api(request, 'post', '/auth/login', { employeeId: 'ADM001', password: TEST_PASS });
+  await api(request, 'post', '/create-order', buildPTOrderPayload({ bypassApproval: true, quantity: 1 }));
+  for (const employeeId of ['COR001', 'SEC001', 'PRI001', 'HET001', 'FIN001', 'PTP001', 'PTT001']) {
+    await loginViaUI(page, employeeId);
+    await expect(page.locator('main')).not.toBeEmpty();
+    await page.reload();
+    await expect(page.getByRole('button', { name: /log ?out/i })).toBeVisible();
+    await expect(page.locator('main')).not.toBeEmpty();
+  }
+  diagnostics.assertClean();
+});
 
-    const units = await (await request.get(`${API_BASE}/orders/${order._id}/transformers`)).json();
-    const unit = units[0];
+test('admin pages and configuration tabs load through required navigation', async ({ page }) => {
+  const diagnostics = attachDiagnostics(page);
+  await loginViaUI(page, 'ADM001');
+  for (const [group, label, heading] of [
+    ['Orders & Stock', 'View Orders', 'Orders List'], ['Orders & Stock', 'Ready Stock', 'Ready Stock Management'],
+    ['Reports & Tracking', 'Internal Reports', 'Client Reports'], ['Reports & Tracking', 'Customer Reports', 'CT Customer Reports'],
+    ['Reports & Tracking', 'Delay Tracker', 'CT Delay Tracker'], ['Database & Admin', 'Employees', 'Employee Management'],
+    ['Database & Admin', 'Data Cleanup', 'Database Data Cleanup'], ['Database & Admin', 'System Configurations', 'System Configurations'],
+  ]) await adminPage(page, group, label, heading);
+  for (const tab of ['Accuracy Limits', 'ID Generation', 'Delay Timers']) {
+    await page.getByRole('tab', { name: tab, exact: true }).click();
+    await expect(page.getByRole('tabpanel')).toBeVisible();
+  }
+  await adminPage(page, 'Reports & Tracking', 'Delay Tracker', 'CT Delay Tracker');
+  const loaded = page.waitForResponse(r => r.url().includes('/pt-timer/dashboard') && r.status() === 200);
+  await page.getByRole('button', { name: 'PT Delay Tracker', exact: true }).click();
+  await loaded;
+  await expect(page.getByRole('heading', { name: 'PT Delay Tracker', exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  diagnostics.assertClean();
+});
 
-    await request.post(`${API_BASE}/auth/login`, { data: { employeeId: 'SEC001', password: TEST_PASS } });
-    await request.post(`${API_BASE}/transformer-secondary-metering-tests`, {
-      data: { uniqueId: unit.uniqueId, orderId: order._id, coreId: mId, tester: 'Secondary Tester One', status: 'Pass', metering_results: buildMeteringResultBlocks({ pass: true }) },
-    });
-    await request.post(`${API_BASE}/transformer-secondary-protection-tests`, {
-      data: { uniqueId: unit.uniqueId, orderId: order._id, coreId: pId, tester: 'Secondary Tester One', status: 'Pass', protection_results: buildProtectionResults({ pass: true }) },
-    });
-    await request.post(`${API_BASE}/transformer-secondary-ps-tests`, {
-      data: { uniqueId: unit.uniqueId, orderId: order._id, coreId: psId, tester: 'Secondary Tester One', status: 'Pass', ps_results: buildPSResults({ pass: true }) },
-    });
-    await request.put(`${API_BASE}/transformers/${unit.uniqueId}/assign-secondary-cores`, {
-      data: { meteringCoreId: mId, protectionCoreId: pId, psCoreId: psId },
-    });
-    await request.put(`${API_BASE}/transformers/${unit.uniqueId}/approve-stage`, {
-      data: { stage: 'secondary', nextStage: 'primary' },
-    });
-
-    await request.post(`${API_BASE}/auth/login`, { data: { employeeId: 'PRI001', password: TEST_PASS } });
-    await request.post(`${API_BASE}/transformer-primary-metering-tests`, {
-      data: { uniqueId: unit.uniqueId, coreId: mId, tester: 'Primary Tester One', metering_results: buildMeteringResultBlocks({ pass: true }) },
-    });
-    await request.put(`${API_BASE}/transformers/${unit.uniqueId}/approve-stage`, {
-      data: { stage: 'primary', nextStage: 'heating' },
-    });
-
-    await request.post(`${API_BASE}/auth/login`, { data: { employeeId: 'HET001', password: TEST_PASS } });
-    await request.post(`${API_BASE}/heating-record`, {
-      data: buildHeatingRecordPayload(order._id, [unit], '11KV_CT'),
-    });
-    await request.put(`${API_BASE}/heating-record/${order._id}/approve`, { data: { type: 'CT' } });
-
-    await request.post(`${API_BASE}/auth/login`, { data: { employeeId: 'FIN001', password: TEST_PASS } });
-    await request.post(`${API_BASE}/transformer-final-metering-tests`, {
-      data: { uniqueId: unit.uniqueId, coreId: mId, tester: 'Final Tester One', metering_results: buildMeteringResultBlocks({ pass: true }) },
-    });
-    await request.post(`${API_BASE}/final/${unit.uniqueId}`, { data: buildFinalElectricalPayload() });
-    await request.put(`${API_BASE}/transformers/${unit.uniqueId}/approve-stage`, {
-      data: { stage: 'final', nextStage: 'shipped' },
-    });
-
-    // Log back into Admin UI and check Orders, Failed Cores, Failed Transformers, Reports & Strict Approval tabs render cleanly
-    await loginViaUI(page, 'ADM001');
-    for (const tabName of [/Orders/i, /Failed/i, /Reports/i, /Employees/i]) {
-      const tabBtn = page.getByRole('button', { name: tabName }).first();
-      if (await tabBtn.isVisible().catch(() => false)) {
-        await tabBtn.click();
-        await page.waitForTimeout(350);
-      }
-    }
-
-    diag.assertClean();
-  });
-
-  test('All operational tester dashboards (Secondary, Primary, Heating, Final, PT Pretest, PT Final) log in and load without runtime or 5xx errors', async ({
-    page,
-    request,
-  }) => {
-    const diag = attachDiagnostics(page);
-
-    // Seed one active PT order + one failed transformer record so Failed/Pending views render real records in browser
-    await request.post(`${API_BASE}/auth/login`, { data: { employeeId: 'ADM001', password: TEST_PASS } });
-    const ptRes = await request.post(`${API_BASE}/create-order`, {
-      data: buildPTOrderPayload({ bypassApproval: true, quantity: 1 }),
-    });
-    expect(ptRes.status()).toBe(201);
-
-    for (const empId of ['SEC001', 'PRI001', 'HET001', 'FIN001', 'PTP001', 'PTT001']) {
-      await loginViaUI(page, empId);
-      await expect(page.locator('body')).not.toBeEmpty();
-      const failedNav = page.getByRole('button', { name: /Failed/i }).first();
-      if (await failedNav.isVisible().catch(() => false)) {
-        await failedNav.click();
-        await page.waitForTimeout(250);
-      }
-    }
-
-    diag.assertClean();
-  });
+test('PT delay errors show Retry and recover rather than appearing as empty results', async ({ page }) => {
+  await loginViaUI(page, 'ADM001');
+  await adminPage(page, 'Reports & Tracking', 'Delay Tracker', 'CT Delay Tracker');
+  await page.route('**/pt-timer/dashboard*', route => route.fulfill({ status: 500, contentType: 'application/json', body: '{"success":false}' }));
+  await page.getByRole('button', { name: 'PT Delay Tracker', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Unable to load PT delay records');
+  await expect(page.getByText('No timer records found for the selected filters.')).toHaveCount(0);
+  await page.unroute('**/pt-timer/dashboard*');
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });

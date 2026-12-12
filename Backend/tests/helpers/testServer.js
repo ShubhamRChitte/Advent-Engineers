@@ -287,6 +287,7 @@ async function startTestServer() {
   const roles = await loginRoleAgents(server.app);
 
   async function stop() {
+    await server.sessionStore.close();
     try {
       if (server.io) {
         await new Promise((resolve) => server.io.close(() => resolve()));

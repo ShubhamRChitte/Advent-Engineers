@@ -36,7 +36,8 @@ const AccuracyLimit = require('./models/AccuracyLimit.cjs');
 // const VerifyUser = require('./middlewares/VeriifyUser');
 // const UsersModel = require("./model/UsersModel");
 const { CounterModel } = require("./models/CounterModel");
-const { isAuthenticated } = require('./middlewares/authMiddleware');
+const { isAuthenticated, isAdmin } = require('./middlewares/authMiddleware');
+const { STAGES, canTestStage, pendingStages } = require('./utils/stageApproval');
 const { upload, cloudinary } = require('./config/cloudinary'); // Cloudinary upload middleware
 const heatingRecordRoutes = require('./routes/heatingRecordRoutes'); // Heating Record Routes
 const ptHeatingRecordRoutes = require('./routes/ptHeatingRecordRoutes'); // PT Heating Record Routes
@@ -137,14 +138,12 @@ if (!sessionSecret) {
   throw new Error("CRITICAL SECURITY ERROR: SESSION_SECRET is not configured in environment variables!");
 }
 
+const sessionStore = MongoStore.create({ mongoUrl: process.env.MONGO_URL, collectionName: 'sessions' });
 app.use(session({
   secret: sessionSecret,
   resave: false,
   saveUninitialized: false,
-  store: MongoStore.create({ 
-    mongoUrl: process.env.MONGO_URL,
-    collectionName: 'sessions' 
-  }),
+  store: sessionStore,
   cookie: {
     secure: process.env.NODE_ENV === 'production', // Must be true for cross-origin on HTTPS
     sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax', // Required for cross-domain cookies
@@ -270,108 +269,9 @@ const getWorkerTasks = async (req, res) => {
 
 
 // --- BATCH APPROVAL ROUTE (New) ---
-app.put('/api/core-tests/approve-batch', async (req, res) => {
-  try {
-    const { jobId, internalCoreNos } = req.body;
-
-    if (!jobId || !internalCoreNos || !Array.isArray(internalCoreNos)) {
-      return res.status(400).json({ success: false, message: "Invalid payload. jobId and internalCoreNos array required." });
-    }
-
-    // Update Transformers matching these internalCoreNos (mapped to unitNo via parsing or regex if needed,
-    // BUT our TransformerSchema has 'uniqueId' like TR-JOB-2026-007-001. 
-    // And CoreTestingForm uses 'internalCoreNo' like M-007-001.
-    // The link is the Sequence Number.
-    // Let's assume frontend passes VALID TRANSFORMER IDs or we query by regex.
-    // Actually, CoreTestingForm generates internalCoreNo. It doesn't know the Transformer UniqueID directly unless we passed it.
-    // Let's check if we can match by 'internalCoreNo' in the readings? NO.
-    // Better: Frontend sends the UNIT Suffixes (001, 002) and we construct the Transformer UniqueID.
-
-    // WAIT. The frontend "Internal Core No" IS the identifier used in the test readings.
-    // But the Transformer Document has 'uniqueId'.
-    // Logic: 
-    // internalCoreNo "M-007-001" -> Transformer "TR-JOB-2026-007-001".
-    // 001 is the link.
-
-    // -----------------------------------------------------------
-    // BATCH APPROVAL LOGIC
-    // -----------------------------------------------------------
-    console.log(`[Batch Approve] JobId: ${jobId}, Cores:`, internalCoreNos);
-
-    const updatePromises = internalCoreNos.map(async (coreId) => {
-      // Extract sequence: M-007-001 -> 001
-      // OR P-007-001 -> 001
-      // We take the last part.
-      const parts = coreId.split('-');
-      const seq = parts[parts.length - 1]; // "001" or "01"
-
-      // 1. Try Standard Format (TR-{jobId}-{seq}) - e.g. TR-JOB-2026-007-001
-      // Ensure seq is padStart(3, '0') for standard
-      const seq3 = seq.padStart(3, '0');
-      let transformerUniqueId = `TR-${jobId}-${seq3}`;
-
-      // Try update
-      let updated = await TransformerModel.findOneAndUpdate(
-        { uniqueId: transformerUniqueId },
-        {
-          $set: {
-            currentStage: 'secondary',
-            "testHistory.core_test.status": "Completed"
-          }
-        },
-        { new: true }
-      );
-
-      // 2. If not found, Try Legacy Format ({jobId}/{seq}) - e.g. JOB-2026-007/01
-      if (!updated) {
-        // Legacy used padStart(2, '0') BUT we must ensure we strip leading zeros first
-        const seqInt = parseInt(seq, 10);
-        const seq2 = String(seqInt).padStart(2, '0');
-
-        const legacyId = `${jobId}/${seq2}`;
-        console.log(`[Batch Approve] Trying Legacy ID: ${legacyId}`);
-
-        updated = await TransformerModel.findOneAndUpdate(
-          { uniqueId: legacyId },
-          {
-            $set: {
-              currentStage: 'secondary',
-              "testHistory.core_test.status": "Completed"
-            }
-          },
-          { new: true }
-        );
-      }
-
-      return updated;
-    });
-
-    const results = await Promise.all(updatePromises);
-    const successCount = results.filter(r => r !== null).length;
-
-    // Update the parent Order to reflect approval for the new Tab workflow
-    try {
-      const { OrderModel } = require('./models/OrderModel');
-      await OrderModel.findOneAndUpdate({ jobId: jobId }, { approved: true });
-    } catch (e) {
-      console.error("[Batch Approve] Failed to update OrderModel approved status:", e);
-    }
-
-    res.status(200).json({
-      success: true,
-      message: `Batch processed. Approved ${successCount} / ${internalCoreNos.length} cores.`,
-      details: results.map((r, i) => r ? `Matched: ${r.uniqueId}` : `Failed: ${internalCoreNos[i]}`)
-    });
-
-  } catch (error) {
-    console.error("Batch Approval Error:", error);
-    res.status(500).json({ success: false, message: error.message });
-  }
-});
-
 // --- EXISTING ROUTES ---
 // get allorders
-app.get("/allorders", require('./controllers/orderController').getAllOrders);
+app.get("/allorders", isAuthenticated, require('./controllers/orderController').getAllOrders);
 
 
 
@@ -388,139 +288,44 @@ app.use('/api', require('./routes/transformerTestRoutes'));
 
 // ✅ APPROVE TRANSFORMER STAGE (Secondary -> Primary)
 // ✅ APPROVE TRANSFORMER STAGE (Secondary -> Primary)
-app.put("/api/transformers/:id/approve-stage", isAuthenticated, async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { stage, nextStage } = req.body;
-    const user = req.user;
-
-    const userName = user?.name || user?.fullName || user?.username || 'System';
-    console.log(`[APPROVE] Transitioning Transformer ${id} from ${stage} to ${nextStage} by ${userName}`);
-
-    const transformer = await TransformerModel.findOne({ uniqueId: id });
-    if (!transformer) {
-      return res.status(404).json({ success: false, message: "Transformer not found" });
-    }
-
-    // Ensure testHistory and stages are initialized
-    if (!transformer.testHistory) transformer.testHistory = {};
-
-    // 1. Mark current stage as Completed
-    if (stage === 'secondary') {
-      if (!transformer.testHistory.secondary_test) transformer.testHistory.secondary_test = {};
-      transformer.testHistory.secondary_test.status = 'Completed';
-      transformer.testHistory.secondary_test.completionDate = new Date();
-      if (!transformer.testHistory.secondary_test.tester) {
-        transformer.testHistory.secondary_test.tester = userName;
-      }
-      
-      // If returning to primary stage (i.e. from Failed Transformers section),
-      // we clear the old primary test readings so the form opens empty.
-      if (nextStage === 'primary' && transformer.testHistory.primary_test) {
-        transformer.testHistory.primary_test.metering_results = [];
-        transformer.testHistory.primary_test.ps_results = [];
-        transformer.testHistory.primary_test.protection_results = [];
-        transformer.testHistory.primary_test.tester = null;
-        transformer.testHistory.primary_test.status = 'Pending';
-        transformer.testHistory.primary_test.completionDate = null;
-        transformer.markModified('testHistory.primary_test');
-      }
-    } else if (stage === 'primary') {
-      if (!transformer.testHistory.primary_test) transformer.testHistory.primary_test = {};
-      transformer.testHistory.primary_test.status = 'Completed';
-      transformer.testHistory.primary_test.completionDate = new Date();
-      if (!transformer.testHistory.primary_test.tester) {
-        transformer.testHistory.primary_test.tester = userName;
-      }
-    } else if (stage === 'heating') {
-      // Heating stage might not have a formal testHistory entry but we track the move
-      console.log(`Transformer ${id} moving from Heating to Final`);
-    } else if (stage === 'final') {
-      if (!transformer.testHistory.final_test) transformer.testHistory.final_test = {};
-      transformer.testHistory.final_test.status = 'Completed';
-      transformer.testHistory.final_test.completionDate = new Date();
-      if (!transformer.testHistory.final_test.tester) {
-        transformer.testHistory.final_test.tester = userName;
-      }
-    }
-
-    // 2. Move to next stage
-    transformer.currentStage = nextStage;
-
-    // 3. Save with error catching for validation
-    try {
-      await transformer.save();
-
-      // Mark failed transformer records as RESOLVED since this stage has been approved
-      await FailedTransformerModel.updateMany(
-        {
-          $or: [
-            { transformerId: transformer._id },
-            { transformerUniqueId: transformer.uniqueId }
-          ],
-          status: { $in: ["FAILED", "TREATED"] }
-        },
-        { $set: { status: "RESOLVED" } }
-      );
-    } catch (saveErr) {
-      console.error("Mongoose Save Error on Approval:", saveErr);
-      throw saveErr;
-    }
-
-    res.json({
-      success: true,
-      message: `Transformer approved to ${nextStage}`,
-      data: transformer
-    });
-
-  } catch (err) {
-    console.error("Approval Error:", err);
-    res.status(500).json({ success: false, message: "Failed to approve transformer", error: err.message });
-  }
-});
-
 //primary protection test handle
 // -------------------------------------------------------------------
 // STRICT APPROVAL ROUTES
 // -------------------------------------------------------------------
 const StrictApproval = require('./schema/StrictApprovalSchema');
 
-app.post('/api/strict-approvals/request', async (req, res) => {
+app.post('/api/strict-approvals/request', isAuthenticated, async (req, res) => {
   try {
-    const { orderId, jobId, unitId, clientName, coreType, testType, failureReason, testData, requestedBy } = req.body;
-
-    const newRequest = new StrictApproval({
-      orderId,
-      jobId,
-      unitId,
-      clientName,
-      coreType,
-      testType,
-      failureReason,
-      requestedBy,
-      testData,
-      status: 'Pending'
+    const { orderId, unitId, coreType, failureReason } = req.body || {};
+    const testType = req.body.testType === 'After Primary Testing' ? 'Primary Testing' : req.body.testType;
+    const stage = Object.keys(STAGES).find(key => STAGES[key].label === testType);
+    if (!stage || typeof failureReason !== 'string' || !failureReason.trim()) return res.status(400).json({ success: false, message: 'Invalid approval request.' });
+    await mongoose.connection.transaction(async session => {
+      const transformer = await TransformerModel.findOne({ uniqueId: unitId, orderId }).session(session);
+      if (!transformer) throw Object.assign(new Error('Transformer not found.'), { status: 404 });
+      const retesting = transformer.currentStage === 'secondary_failed' && canTestStage(req.user, transformer, 'secondary');
+      if (!canTestStage(req.user, transformer, stage) && !retesting) throw Object.assign(new Error('Not assigned to this testing stage.'), { status: 403 });
+      if (![stage, 'secondary_failed'].includes(transformer.currentStage)) throw Object.assign(new Error('Transformer is not awaiting this stage.'), { status: 409 });
+      if (await StrictApproval.exists({ unitId, status: 'Pending' }).session(session)) throw Object.assign(new Error('An approval request is already pending.'), { status: 409 });
+      const order = await OrderModel.findById(orderId).session(session);
+      await new StrictApproval({ orderId, jobId: transformer.jobId, unitId, clientName: order.clientName,
+        coreType, testType, failureReason, requestedBy: req.user.fullName,
+        testData: transformer.testHistory[stage + '_test']?.toObject(), status: 'Pending'
+      }).save({ session });
+      transformer.currentStage = 'admin_review';
+      transformer.adminReviewDetails = { returnTargetStage: stage, requestedAt: new Date() };
+      await transformer.save({ session });
+      await new NotificationModel({ recipientRole: 'admin', type: 'STRICT_APPROVAL_REQUESTED', orderId,
+        jobId: transformer.jobId, unitId, message: 'Strict Approval Required: Job ' + transformer.jobId + ' (Unit: ' + unitId + ') - ' + failureReason.split(' | ')[0]
+      }).save({ session });
     });
-
-    await newRequest.save();
-    
-    await new NotificationModel({
-      recipientRole: 'admin',
-      message: `Strict Approval Required: Job ${jobId} (Unit: ${unitId}) - ${failureReason.split(' | ')[0]}`,
-      type: 'STRICT_APPROVAL_REQUESTED',
-      orderId: orderId,
-      jobId: jobId,
-      unitId: unitId
-    }).save();
-
     res.status(201).json({ success: true, message: 'Strict approval requested successfully' });
   } catch (error) {
-    console.error("Strict approval request error:", error);
-    res.status(500).json({ success: false, message: error.message });
+    res.status(error.status || 500).json({ success: false, message: error.message });
   }
 });
 
-app.get('/api/strict-approvals', async (req, res) => {
+app.get('/api/strict-approvals', isAdmin, async (req, res) => {
   try {
     const approvals = await StrictApproval.find({}).populate('orderId').sort({ createdAt: -1 }).lean();
     res.json(approvals);
@@ -529,20 +334,22 @@ app.get('/api/strict-approvals', async (req, res) => {
   }
 });
 
-app.post('/api/strict-approvals/:id/resolve', async (req, res) => {
+app.post('/api/strict-approvals/:id/resolve', isAdmin, async (req, res) => {
   try {
-    const { approved, adminComments, resolvedBy } = req.body;
-    const action = approved ? 'Approve' : 'Reject';
+    await mongoose.connection.transaction(async (session) => {
+    const { approved, adminComments } = req.body || {};
+    if (typeof approved !== 'boolean') throw Object.assign(new Error('approved must be a boolean.'), { status: 400 });
 
-    const approval = await StrictApproval.findById(req.params.id);
+    const approval = await StrictApproval.findById(req.params.id).session(session);
     if (!approval) {
-      return res.status(404).json({ success: false, message: 'Request not found' });
+      throw Object.assign(new Error('Request not found'), { status: 404 });
     }
 
+    if (approval.status !== 'Pending') throw Object.assign(new Error('This request is already resolved.'), { status: 409 });
     approval.status = approved ? 'Approved' : 'Rejected';
-    approval.resolvedBy = resolvedBy || 'Admin';
+    approval.resolvedBy = req.user.fullName;
     approval.resolutionRemark = adminComments;
-    await approval.save();
+    await approval.save({ session });
     
     // Mark the notification as read specifically for this unit
     await NotificationModel.updateMany(
@@ -553,11 +360,12 @@ app.post('/api/strict-approvals/:id/resolve', async (req, res) => {
         recipientRole: 'admin' 
       },
       { $set: { isRead: true } }
-    );
+    ).session(session);
 
     // ✅ If approved, move the transformer to the next stage
     if (approval.unitId) {
-      const transformer = await TransformerModel.findOne({ uniqueId: approval.unitId });
+      const transformer = await TransformerModel.findOne({ uniqueId: approval.unitId }).session(session);
+      if (!transformer) throw Object.assign(new Error('Transformer not found'), { status: 404 });
       if (transformer) {
         let historyKey = 'secondary_test';
         let targetStageApprove = 'primary';
@@ -573,6 +381,11 @@ app.post('/api/strict-approvals/:id/resolve', async (req, res) => {
           targetStageReject = 'final';
         }
 
+        if (![targetStageReject, 'admin_review', 'secondary_failed'].includes(transformer.currentStage)) throw Object.assign(new Error('Transformer has advanced beyond this request.'), { status: 409 });
+        if (targetStageReject === 'primary' && !transformer.isHeatingApproved) {
+          const parent = await OrderModel.findById(transformer.orderId).session(session);
+          if (parent?.assignments.some(a => a.stage === 'heating')) targetStageApprove = 'heating';
+        }
         if (approved) {
           transformer.currentStage = targetStageApprove;
           if (!transformer.testHistory) transformer.testHistory = {};
@@ -580,6 +393,10 @@ app.post('/api/strict-approvals/:id/resolve', async (req, res) => {
           transformer.testHistory[historyKey].status = 'Completed';
           transformer.testHistory[historyKey].adminApproved = true;
           transformer.testHistory[historyKey].approvalDate = new Date();
+          await require('./models/FailedTransformerModel').FailedTransformerModel.updateMany({
+            transformerId: transformer._id, stage: targetStageReject.toUpperCase() + '_TESTING',
+            status: { $in: ['FAILED', 'TREATED'] }
+          }, { $set: { status: 'RESOLVED', resolutionRemarks: adminComments } }, { session });
 
           console.log(`[STRICT APPROVAL] Transformer ${approval.unitId} approved and moved to ${targetStageApprove}.`);
         } else {
@@ -589,14 +406,14 @@ app.post('/api/strict-approvals/:id/resolve', async (req, res) => {
             lockedStage: targetStageReject,
             returnTargetStage: targetStageReject,
             failureReason: `Strict Approval Rejected: ${approval.failureReason}`,
-            timestamp: new Date()
+            requestedAt: new Date()
           };
           console.log(`[STRICT APPROVAL] Transformer ${approval.unitId} rejected and moved to Failed Transformers (admin-review).`);
           
           const existingFailure = await FailedTransformerModel.findOne({
               transformerId: transformer._id,
               coreType: approval.coreType || "COMPLETE UNIT"
-          });
+          }).session(session);
 
           if (!existingFailure) {
               const failedRecord = new FailedTransformerModel({
@@ -613,20 +430,21 @@ app.post('/api/strict-approvals/:id/resolve', async (req, res) => {
                   stage: targetStageReject.toUpperCase() + "_TESTING",
                   status: "FAILED"
               });
-              await failedRecord.save();
+              await failedRecord.save({ session });
           } else {
               existingFailure.failureReason = `Strict Approval Rejected: ${approval.failureReason}`;
               existingFailure.status = "FAILED";
-              await existingFailure.save();
+              await existingFailure.save({ session });
           }
         }
-        await transformer.save();
+        transformer.markModified('testHistory');
+        await transformer.save({ session });
 
         // Update Order if it needs to transition
         if (approved && transformer.orderId) {
-          const order = await OrderModel.findById(transformer.orderId);
+          const order = await OrderModel.findById(transformer.orderId).session(session);
           if (order) {
-            const { notifyNextStage, handleOrderCompletion } = require('./services/notificationService');
+            const { handleOrderCompletion } = require('./services/notificationService');
 
             // 1. Send Assignment Notification if this is the FIRST unit to reach this stage
             // This ensures testers are notified as soon as work is available, even if others are pending.
@@ -635,20 +453,20 @@ app.post('/api/strict-approvals/:id/resolve', async (req, res) => {
                 orderId: order._id,
                 recipientRole: targetStageApprove,
                 type: 'ASSIGNMENT'
-              });
+              }).session(session);
 
               if (!existingNotification) {
                 // We follow the "regular notification" style requested by the user
                 const nextStageAssignments = order.assignments.filter(a => a.stage === targetStageApprove);
                 for (const assignment of nextStageAssignments) {
-                  await NotificationModel.create({
+                  await new NotificationModel({
                     recipientName: assignment.testerName,
                     recipientRole: targetStageApprove,
                     message: `New testing task assigned: Job ${order.jobId} (${order.clientName || 'Active Order'})`,
                     type: 'ASSIGNMENT',
                     orderId: order._id,
                     jobId: order.jobId
-                  });
+                  }).save({ session });
                 }
                 console.log(`[STRICT APPROVAL] First unit reached ${targetStageApprove}. Assignment notification sent for ${order.jobId}.`);
               }
@@ -662,8 +480,8 @@ app.post('/api/strict-approvals/:id/resolve', async (req, res) => {
                   { orderId: transformer.orderId.toString() },
                   { jobId: transformer.jobId }
                 ],
-                currentStage: { $in: [targetStageReject, 'admin_review'] }
-              });
+                currentStage: targetStageApprove === 'shipped' ? { $ne: 'shipped' } : { $in: pendingStages(targetStageReject) }
+              }).session(session);
               
               if (pendingTotalCount === 0) {
                 if (targetStageApprove === 'shipped') {
@@ -671,8 +489,8 @@ app.post('/api/strict-approvals/:id/resolve', async (req, res) => {
                   order.currentStage = 'completed';
                   order.status = 'COMPLETED';
                   if (order.completionStages) order.completionStages.final = true;
-                  await order.save();
-                  await handleOrderCompletion(order, oldStatus);
+                  await order.save({ session });
+                  await handleOrderCompletion(order, oldStatus, session);
                   console.log(`[STRICT APPROVAL] All units shipped. Order ${order.jobId} marked as COMPLETED.`);
                 } else {
                   order.currentStage = targetStageApprove;
@@ -680,7 +498,7 @@ app.post('/api/strict-approvals/:id/resolve', async (req, res) => {
                     if (targetStageApprove === 'primary') order.completionStages.secondary = true;
                     if (targetStageApprove === 'final') order.completionStages.primary = true;
                   }
-                  await order.save();
+                  await order.save({ session });
                   // Note: We don't call notifyNextStage here because we already sent it for the "first unit" above
                   console.log(`[STRICT APPROVAL] Order ${order.jobId} transitioned to ${targetStageApprove}.`);
                 }
@@ -691,10 +509,11 @@ app.post('/api/strict-approvals/:id/resolve', async (req, res) => {
       }
     }
 
-    res.json({ success: true, message: `Request ${action}d successfully` });
+    });
+    res.json({ success: true, message: 'Request resolved successfully' });
   } catch (error) {
     console.error("Resolution Error:", error);
-    res.status(500).json({ success: false, message: error.message });
+    res.status(error.status || 500).json({ success: false, message: error.message });
   }
 });
 
@@ -949,4 +768,5 @@ server.listen(PORT, () => {
 server.app = app;
 server.io = io;
 server.dbReady = dbReady;
+server.sessionStore = sessionStore;
 module.exports = server;

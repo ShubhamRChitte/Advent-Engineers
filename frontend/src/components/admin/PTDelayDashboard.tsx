@@ -76,6 +76,7 @@ export function PTDelayDashboard() {
   const [activeTab, setActiveTab] = useState<'job' | 'tester' | 'all'>('job');
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [stageFilter, setStageFilter] = useState<string>('');
   const [period, setPeriod] = useState<'daily' | 'weekly' | 'monthly' | 'custom'>('weekly');
   const [startDate, setStartDate] = useState('');
@@ -123,6 +124,7 @@ export function PTDelayDashboard() {
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
       const params: any = {};
       if (stageFilter) params.stage = stageFilter;
@@ -134,10 +136,11 @@ export function PTDelayDashboard() {
         withCredentials: true
       });
 
-      if (res.data.success) {
-        setData(res.data.data);
-      }
+      if (!res.data.success) throw new Error('Failed to load PT delay records.');
+      setData(res.data.data);
     } catch (err) {
+      setData(null);
+      setError('Unable to load PT delay records. Please retry.');
       console.error('[PTDelayDashboard] Error fetching data:', err);
     } finally {
       setLoading(false);
@@ -332,6 +335,11 @@ export function PTDelayDashboard() {
       {/* Tab Content */}
       {loading ? (
         <div className="text-center py-16 text-gray-400 text-sm">Loading data…</div>
+      ) : error ? (
+        <div role="alert" className="text-center py-16 text-red-700">
+          <p>{error}</p>
+          <Button variant="outline" onClick={fetchData} className="mt-3">Retry</Button>
+        </div>
       ) : !data || data.totalRecords === 0 ? (
         <div className="text-center py-16">
           <Clock className="w-10 h-10 text-gray-300 mx-auto mb-3" />

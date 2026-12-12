@@ -1,4 +1,5 @@
 import React from 'react';
+import { recordedDate, reportMetadata } from '@/utils/reportMetadata';
 import { Page1Overview } from './Page1Overview';
 import { Page2TestDetails } from './Page2TestDetails';
 import { Page3TestResults } from './Page3TestResults';
@@ -86,15 +87,11 @@ function getCoreLabel(core: string) {
 }
 
 export function PTCustomerReport({ order, transformer, reportData, pretestData, activeCores, user, printRef }: PTCustomerReportProps) {
-  const today = new Date().toLocaleDateString('en-GB').replace(/\//g, '.');
-  const testDate = reportData?.date || today;
+  const { testDate, preparedBy, checkedBy, authorisedBy } = reportMetadata(reportData);
   const reportNo = order?.jobId
     ? `AEPL/TR/${order.jobId.replace('JOB-', '').replace('-', '/')}`
-    : 'AEPL/TR/25-26/05';
+    : 'Not recorded';
 
-  const preparedBy   = reportData?.testedBy || user?.name || user?.fullName || 'Kanchan Sirsat';
-  const checkedBy    = 'M. Ali';
-  const authorisedBy = 'M. Ali';
 
   const accuracyTest = reportData?.accuracyTest || {};
 
@@ -119,21 +116,21 @@ export function PTCustomerReport({ order, transformer, reportData, pretestData, 
   // ── Print-page shared props ──────────────────────────────────
   const page1Props = {
     reportNo, date: testDate,
-    customerName:    order?.clientName    || 'Advent Engineers',
-    customerAddress: 'A-12, Midc Malegaon, Sinnar, Nashik',
-    customerRef:     order?.customerRef   || today,
-    receiptDate:     order?.receiptDate   || today,
+    customerName:    order?.clientName    || 'Not recorded',
+    customerAddress: order?.customerAddress || 'Not recorded',
+    customerRef:     order?.customerRef   || 'Not recorded',
+    receiptDate:     recordedDate(order?.receiptDate),
     testDate,
     tsrfNo:          `AEPL/TSRF/${reportNo.replace('AEPL/TR/', '')}`,
-    sampleIdNo:      transformer?.uniqueId || 'AEPL/ID/25-26/05-01',
+    sampleIdNo:      transformer?.uniqueId || 'Not recorded',
     productName:     'Potential Transformer',
-    ratedVoltage:    order?.voltageRating ? `${order.voltageRating} KV` : '33 KV',
+    ratedVoltage:    order?.voltageRating ? `${order.voltageRating} KV` : 'Not recorded',
     vf:              '1.2 Cont. & 1.5 for 30 Sec.',
-    yearOfMfg:       order?.yearOfMfg    || new Date().getFullYear().toString(),
+    yearOfMfg:       order?.yearOfMfg    || 'Not recorded',
     ptRatio:         order?.ratio?.[0]   || '33KV/√3/110V/√3',
-    ptSpecification: `${order?.burden || '50'}VA, ${order?.accuracyClass || '0.2'}`,
-    bll:             order?.bll          || '36KV/70KVrms/170KVp',
-    srNo:            transformer?.uniqueId || 'AE-15561',
+    ptSpecification: `${order?.burden ?? 'Not recorded'}VA, ${order?.accuracyClass || 'Not recorded'}`,
+    bll:             order?.bll          || 'Not recorded',
+    srNo:            transformer?.uniqueId || 'Not recorded',
     make:            'Advent Engineers',
     testMethod:      'AS Per IS 16227-2016',
     detailsOfTest:   'As Per Sheet No-02',

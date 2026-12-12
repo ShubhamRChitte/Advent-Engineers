@@ -284,11 +284,6 @@ export function AfterPrimaryCoreSelection({
       };
 
       await axios.post(`/strict-approvals/request`, payload, { withCredentials: true });
-      
-      await axios.put(`/transformers/${transformer.uniqueId}/approve-stage`, {
-        stage: 'primary',
-        nextStage: 'admin_review'
-      }, { withCredentials: true });
 
       toast.success("Strict Approval Requested!");
       onBack();

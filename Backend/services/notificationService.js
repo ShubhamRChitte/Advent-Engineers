@@ -7,7 +7,7 @@ const { OrderModel } = require('../models/OrderModel');
  * @param {Object} order - The order document
  * @param {string} oldStatus - The status before transition
  */
-const handleOrderCompletion = async (order, oldStatus) => {
+const handleOrderCompletion = async (order, oldStatus, session) => {
     try {
         if (!order) return;
 
@@ -34,7 +34,7 @@ const handleOrderCompletion = async (order, oldStatus) => {
                             createdAt: new Date()
                         }
                     },
-                    { upsert: true }
+                    { upsert: true, session }
                 );
                 console.log(`[NOTIFICATION_CREATED] COMPLETED alert for Order ${order.jobId}`);
             } catch (mongoErr) {
@@ -46,6 +46,7 @@ const handleOrderCompletion = async (order, oldStatus) => {
             }
         }
     } catch (err) {
+        if (session) throw err;
         console.error(`[Notification Error] Failed to handle completion for Order ${order._id}:`, err);
     }
 };

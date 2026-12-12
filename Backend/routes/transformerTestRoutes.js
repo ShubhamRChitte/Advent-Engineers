@@ -9,6 +9,8 @@ const { MeteringCoreTestModel } = require("../models/MeteringCoreTestModel");
 const { ProtectionCoreTestModel } = require("../models/ProtectionCoreTestModel");
 const AccuracyLimit = require('../models/AccuracyLimit.cjs');
 const { isAuthenticated } = require('../middlewares/authMiddleware');
+const { canTestStage, stageReadiness } = require('../utils/stageApproval');
+router.use(isAuthenticated);
 
 function toStageStatus(secondaryStatus) {
   if (secondaryStatus === 'Pass') return 'Completed';
@@ -945,6 +947,15 @@ router.put("/secondary-core-tests/complete-batch/:orderId", isAuthenticated, asy
       return res.status(404).json({ success: false, message: "Order not found" });
     }
 
+    const units = await TransformerModel.find({ orderId: order._id });
+    if (!units.length) return res.status(409).json({ success: false, message: 'No units to approve.' });
+    for (const unit of units) {
+      if (!canTestStage(user, unit, 'secondary')) return res.status(403).json({ success: false, message: 'Not assigned to secondary testing.' });
+      if (unit.currentStage !== 'secondary') return res.status(409).json({ success: false, message: 'All units must be awaiting secondary approval.' });
+      const error = await stageReadiness(unit, order, 'secondary');
+      if (error) return res.status(409).json({ success: false, message: error });
+    }
+
     // 1. Update Order Stage
     order.currentStage = 'primary';
     if (!order.completionStages) order.completionStages = {};
@@ -1222,7 +1233,7 @@ router.put("/transformers/:uniqueId/assign-secondary-cores", async (req, res) =>
         { new: true }
       );
       if (testDoc) {
-        transformer.testHistory.secondary_test.metering_results = testDoc.metering_results;
+        transformer.testHistory.secondary_test.metering_results = testDoc.metering_results.map(block => ({ ...block.toObject(), internalCoreNo: testDoc.coreId }));
         testerName = testDoc.tester;
         testTimestamp = testDoc.testDate || testTimestamp;
       }

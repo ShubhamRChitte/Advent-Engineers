@@ -811,15 +811,6 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
       //   1. Moving transformer to 'primary' stage
       //   2. Clearing primary_test + final_test history
       //   3. Preserving secondary_test (retest) values
-      await axios.put(
-        `/failed-transformers/${item._id}/status`,
-        {
-          status: "TREATED",
-          treatedBy: user.name || user.fullName || "Testing Engineer",
-          resolutionRemarks: `Retest completed successfully. All cores passed. Approved from Failed Section — returning to Primary Testing.`
-        },
-        { withCredentials: true }
-      );
 
       toast.success(`Transformer ${transformerObj?.uniqueId} approved! Moving to Primary Testing with fresh data.`);
       fetchFailedTransformers();
@@ -896,24 +887,6 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
         failureReason: finalReason,
         testData: transformerObj?.testHistory?.[testStageKey],
         requestedBy: user.name || user.fullName || 'Testing Engineer'
-      }, { withCredentials: true });
-
-      // 2. Set failed transformer record status to TREATED and move to admin_review
-      // (Backend status route handles moving to primary; we override with approve-stage to admin_review)
-      await axios.put(
-        `/failed-transformers/${item._id}/status`,
-        {
-          status: "TREATED",
-          treatedBy: user.name || user.fullName || "Testing Engineer",
-          resolutionRemarks: "Strict approval requested from Failed Section table."
-        },
-        { withCredentials: true }
-      );
-
-      // 3. Override to admin_review stage (strict approval bypasses normal primary flow)
-      await axios.put(`/transformers/${transformerObj?.uniqueId}/approve-stage`, {
-        stage: 'primary',
-        nextStage: 'admin_review'
       }, { withCredentials: true });
 
       toast.success("Strict Approval Requested successfully!");
@@ -1495,15 +1468,6 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
                     if (!confirm(`Are you sure you want to approve Transformer ${transformerObj?.uniqueId} and move to ${displayNext}?`)) return;
 
                     // 1. Update Failed Transformer record status to TREATED and move transformer to primary stage
-                    await axios.put(
-                      `/failed-transformers/${retestingTransformer._id}/status`,
-                      {
-                        status: "TREATED",
-                        treatedBy: user.name || user.fullName || "Testing Engineer",
-                        resolutionRemarks: "Retest completed successfully. Approved from Failed Section."
-                      },
-                      { withCredentials: true }
-                    );
 
                     toast.success("Transformer Approved successfully! Moving to Primary Testing.");
                     setRetestingTransformer(null);
@@ -1586,23 +1550,6 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
                       failureReason: finalReason,
                       testData: transformerObj?.testHistory?.[testStageKey],
                       requestedBy: user.name || user.fullName || 'Testing Engineer'
-                    }, { withCredentials: true });
-
-                    // 2. Set failed transformer record status to TREATED
-                    await axios.put(
-                      `/failed-transformers/${retestingTransformer._id}/status`,
-                      {
-                        status: "TREATED",
-                        treatedBy: user.name || user.fullName || "Testing Engineer",
-                        resolutionRemarks: "Strict approval requested from Failed Section."
-                      },
-                      { withCredentials: true }
-                    );
-
-                    // 3. Set transformer stage to admin_review
-                    await axios.put(`/transformers/${transformerObj?.uniqueId}/approve-stage`, {
-                      stage: isPrimaryFail ? 'primary' : 'secondary',
-                      nextStage: 'admin_review'
                     }, { withCredentials: true });
 
                     toast.success("Strict Approval Requested successfully!");
