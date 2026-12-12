@@ -198,6 +198,8 @@ router.post('/:id', isAuthenticated, async (req, res) => {
 
         res.json({
             success: true,
+            failed: Boolean(failedStage),
+            stage: failedStage || null,
             message: failedStage
                 ? "Test failed. Moved to failed transformer section."
                 : "Final Test completed successfully."

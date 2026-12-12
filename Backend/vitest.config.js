@@ -1,0 +1,13 @@
+const { defineConfig } = require('vitest/config');
+
+module.exports = defineConfig({
+  test: {
+    environment: 'node',
+    globals: true,
+    testTimeout: 30000,
+    hookTimeout: 90000,
+    teardownTimeout: 30000,
+    fileParallelism: false,
+    include: ['tests/**/*.test.js'],
+  },
+});

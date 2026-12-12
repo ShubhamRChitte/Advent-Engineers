@@ -77,7 +77,8 @@ const FailedCoreSchema = new Schema(
                 "PRIMARY_TEST", "PRIMARY_METERING_TEST", "PRIMARY_PROTECTION_TEST", "PRIMARY_PS_TEST",
                 "FINAL_QA", "FINAL_METERING_TEST", "FINAL_PROTECTION_TEST", "FINAL_PS_TEST",
                 "FINAL_MEGGER_TEST", "FINAL_POLARITY_TEST", "FINAL_HV_SECONDARY", "FINAL_HV_PRIMARY", "FINAL_HV_CORE", "FINAL_OVIT",
-                "FIELD_RETURN"
+                "FIELD_RETURN",
+                "READY_STOCK_RETEST"
             ],
             required: true
         },

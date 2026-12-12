@@ -257,10 +257,85 @@ export function CoreTestingForm({
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const hasLoadedRef = useRef(false);
+
+  // Helper to restore testSetup / testLimits / testSpecification into component state
+  const applyLoadedConfig = (setup: any, limits: any, spec: any, testedByVal?: string, authByVal?: string) => {
+    if (!setup && !limits && !spec) return;
+    if (setup) {
+      setSpecs(prev => ({
+        ...prev,
+        coreSize1: setup.coreSizeMm?.id !== undefined ? String(setup.coreSizeMm.id) : prev.coreSize1,
+        coreSize2: setup.coreSizeMm?.od !== undefined ? String(setup.coreSizeMm.od) : prev.coreSize2,
+        coreSize3: setup.coreSizeMm?.height !== undefined ? String(setup.coreSizeMm.height) : prev.coreSize3,
+        turnUsed: setup.turnsUsed !== undefined ? String(setup.turnsUsed) : prev.turnUsed,
+        area: setup.areaSqCm !== undefined ? String(setup.areaSqCm) : prev.area,
+        mmp: setup.mmp !== undefined ? String(setup.mmp) : prev.mmp,
+        bFlux: spec?.fluxTesla !== undefined ? String(spec.fluxTesla) : (limits?.fluxTesla !== undefined ? String(limits.fluxTesla) : prev.bFlux),
+        voltage: spec?.voltageV !== undefined ? String(spec.voltageV) : (limits?.voltageV !== undefined ? String(limits.voltageV) : prev.voltage),
+        iexLimit: spec?.iexLimitMa !== undefined ? String(spec.iexLimitMa) : (limits?.iexLimitMa !== undefined ? String(limits.iexLimitMa) : prev.iexLimit)
+      }));
+      if (setup.testBy) setTestBy(setup.testBy);
+      if (setup.authorizedSignatory) setAuthorizedSignatory(setup.authorizedSignatory);
+      if (setup.testDate) setTestDate(setup.testDate);
+    }
+    if (testedByVal) setTestBy(testedByVal);
+    if (authByVal) setAuthorizedSignatory(authByVal);
+
+    if (coreType === 'Metering') {
+      if (limits?.bsatGauss && limits.bsatGauss.length > 0) {
+        setBsatColumns(limits.bsatGauss.map((val: any, i: number) => ({
+          id: String(i + 1),
+          bsatValue: String(val),
+          setMvValue: String(limits.setMilliVolt?.[i] ?? ''),
+          leLimitValue: String(limits.leLimitMa?.[i] ?? '')
+        })));
+      }
+      if (setup?.coreMaterial) setCoreTypeNano(setup.coreMaterial);
+      setMeteringConfigured(true);
+    } else if (coreType === 'Protection') {
+      if (limits?.bsatGauss && limits.bsatGauss.length > 0) {
+        setProtectionBColumns(limits.bsatGauss.map((val: any, i: number) => ({
+          id: String(i + 1),
+          bsatValue: String(val),
+          setMvValue: String(limits.setMilliVolt?.[i] ?? ''),
+          leLimitValue: String(limits.leLimitMa?.[i] ?? '')
+        })));
+      } else if (spec && (spec.fluxTesla !== undefined || spec.voltageV !== undefined || spec.iexLimitMa !== undefined)) {
+        setProtectionBColumns([{
+          id: '1',
+          bsatValue: String(spec.fluxTesla ?? '1.5'),
+          setMvValue: String(spec.voltageV ?? '7.04'),
+          leLimitValue: String(spec.iexLimitMa ?? '1696')
+        }]);
+      }
+      if (setup?.description) setProtectionCoreTypeM4CRGO(setup.description as 'M4CRGO');
+      setProtectionConfigured(true);
+    } else if (coreType === 'PS') {
+      if (limits?.bsatGauss && limits.bsatGauss.length > 0) {
+        setPsBColumns(limits.bsatGauss.map((val: any, i: number) => ({
+          id: String(i + 1),
+          bsatValue: String(val),
+          setMvValue: String(limits.setMilliVolt?.[i] ?? ''),
+          leLimitValue: String(limits.leLimitMa?.[i] ?? '')
+        })));
+      } else if (spec && (spec.fluxTesla !== undefined || spec.voltageV !== undefined || spec.iexLimitMa !== undefined)) {
+        setPsBColumns([{
+          id: '1',
+          bsatValue: String(spec.fluxTesla ?? '1.5'),
+          setMvValue: String(spec.voltageV ?? '7.04'),
+          leLimitValue: String(spec.iexLimitMa ?? '1150')
+        }]);
+      }
+      if (setup?.description) setPsCoreTypeM4CRGO(setup.description as 'M4CRGO');
+      setPsConfigured(true);
+    }
+  };
 
   // 3. PERSISTENT DATA LOADING
   useEffect(() => {
     const loadExistingData = async () => {
+      hasLoadedRef.current = false;
       setIsLoading(true);
       try {
         // Correct ID for fetching: batchId for pre-test, else orderId
@@ -271,6 +346,9 @@ export function CoreTestingForm({
         if (isPreTest && batchData?.batchId) {
           const isIndividualReuse = batchData.batchId.startsWith('REUSE-');
           if (isIndividualReuse) {
+            if (batchData.turns && batchData.turns !== 'N/A') {
+              setSpecs(prev => ({ ...prev, turnUsed: String(batchData.turns) }));
+            }
             response = {
               data: {
                 batchId: batchData.batchId,
@@ -296,49 +374,7 @@ export function CoreTestingForm({
 
           // Auto-configure if data exists in batch (except for individual core retests)
           if (response.data.testSetup && !isIndividualReuse) {
-            setSpecs({
-              coreSize1: String(response.data.testSetup.coreSizeMm?.id || ''),
-              coreSize2: String(response.data.testSetup.coreSizeMm?.od || ''),
-              coreSize3: String(response.data.testSetup.coreSizeMm?.height || ''),
-              turnUsed: String(response.data.testSetup.turnsUsed || ''),
-              area: String(response.data.testSetup.areaSqCm || ''),
-              mmp: String(response.data.testSetup.mmp || ''),
-              // For Protection/PS
-              bFlux: String(response.data.testLimits?.fluxTesla || ''),
-              voltage: String(response.data.testLimits?.voltageV || ''),
-              iexLimit: String(response.data.testLimits?.iexLimitMa || '')
-            });
-
-            if (isMeteringCheck && response.data.testLimits?.bsatGauss) {
-              setBsatColumns(response.data.testLimits.bsatGauss.map((val: any, i: number) => ({
-                id: String(i + 1),
-                bsatValue: String(val),
-                setMvValue: String(response.data.testLimits.setMilliVolt?.[i] || ''),
-                leLimitValue: String(response.data.testLimits.leLimitMa?.[i] || '')
-              })));
-              setCoreTypeNano(response.data.testSetup.coreMaterial);
-              setMeteringConfigured(true);
-            } else if (coreType === 'Protection') {
-              if (response.data.testLimits?.bsatGauss) {
-                setProtectionBColumns(response.data.testLimits.bsatGauss.map((val: any, i: number) => ({
-                  id: String(i + 1),
-                  bsatValue: String(val),
-                  setMvValue: String(response.data.testLimits.setMilliVolt?.[i] || ''),
-                  leLimitValue: String(response.data.testLimits.leLimitMa?.[i] || '')
-                })));
-              }
-              setProtectionConfigured(true);
-            } else if (coreType === 'PS') {
-              if (response.data.testLimits?.bsatGauss) {
-                setPsBColumns(response.data.testLimits.bsatGauss.map((val: any, i: number) => ({
-                  id: String(i + 1),
-                  bsatValue: String(val),
-                  setMvValue: String(response.data.testLimits.setMilliVolt?.[i] || ''),
-                  leLimitValue: String(response.data.testLimits.leLimitMa?.[i] || '')
-                })));
-              }
-              setPsConfigured(true);
-            }
+            applyLoadedConfig(response.data.testSetup, response.data.testLimits, null);
           }
         } else {
           const txnOrderId = ((order as any).mainOrderId || (order as any).orderId?._id || (order as any)._id);
@@ -349,6 +385,16 @@ export function CoreTestingForm({
             withCredentials: true,
             headers: { 'Authorization': token ? `Bearer ${token}` : '' }
           });
+
+          if (response?.data && (response.data.testSetup || response.data.testLimits || response.data.testSpecification)) {
+            applyLoadedConfig(
+              response.data.testSetup,
+              response.data.testLimits,
+              response.data.testSpecification,
+              response.data.testedBy,
+              response.data.authorisedBy
+            );
+          }
         }
 
         let dbFailedCoreIds = new Set<string>();
@@ -384,6 +430,25 @@ export function CoreTestingForm({
         }
 
         const assignedOfThisType = assignedReadyCores.filter((c: any) => c.coreType === coreType);
+        // If no order test document exists yet, hydrate specs/limits from the assigned ready core or its source pre-test batch
+        if (!isPreTest && (!response?.data || !response.data.testSetup) && assignedOfThisType.length > 0) {
+          const firstReady = assignedOfThisType[0];
+          if (firstReady.testSetup && Object.keys(firstReady.testSetup).length > 0) {
+            applyLoadedConfig(firstReady.testSetup, firstReady.testLimits, firstReady.testLimits);
+          } else if (firstReady.batchId && !firstReady.batchId.startsWith('MANUAL-') && !firstReady.batchId.startsWith('REUSE-')) {
+            try {
+              const batchRes = await axios.get(`/pre-test-batches/${firstReady.batchId}`, {
+                withCredentials: true,
+                headers: { 'Authorization': token ? `Bearer ${token}` : '' }
+              });
+              if (batchRes?.data?.testSetup) {
+                applyLoadedConfig(batchRes.data.testSetup, batchRes.data.testLimits, batchRes.data.testLimits);
+              }
+            } catch (bErr) {
+              console.warn("[LOAD] Could not load batch specs for ready core:", bErr);
+            }
+          }
+        }
         const readyRows: CoreTestRow[] = assignedOfThisType.map((c: any) => {
           const dynamicValues: { [key: string]: string } = {};
           if (c.testResults && Array.isArray(c.testResults.measuredMa)) {
@@ -488,6 +553,7 @@ export function CoreTestingForm({
         const skeleton = initializeRows();
         setRows(skeleton);
       } finally {
+        hasLoadedRef.current = true;
         setIsLoading(false);
       }
     };
@@ -686,7 +752,20 @@ export function CoreTestingForm({
   }, [meteringConfigured, protectionConfigured, psConfigured]);
 
   // Specification data - Different for Protection
-  const [specs, setSpecs] = useState(
+  interface CoreSpecs {
+    coreSize1: string;
+    coreSize2: string;
+    coreSize3: string;
+    turnUsed: string;
+    area: string;
+    mmp: string;
+    bFlux: string;
+    voltage: string;
+    setMvAt50?: string | undefined;
+    iexLimit?: string | undefined;
+  }
+
+  const [specs, setSpecs] = useState<CoreSpecs>(
     isProtectionCore ? {
       coreSize1: '85',
       coreSize2: '185',
@@ -738,9 +817,9 @@ export function CoreTestingForm({
   useEffect(() => { authSigRef.current = authorizedSignatory; }, [authorizedSignatory]);
   useEffect(() => { testDateRef.current = testDate; }, [testDate]);
 
-  // ADDED: Comprehensive Autosave Effect
+  // ADDED: Comprehensive Autosave Effect (only after initial load completes and never in read-only mode)
   useEffect(() => {
-    if (isPreTest && batchData?.batchId) {
+    if (isPreTest && !isReadOnly && hasLoadedRef.current && batchData?.batchId) {
       debouncedSaveConfig(specs);
     }
   }, [specs, testBy, authorizedSignatory, testDate, bsatColumns, protectionBColumns, psBColumns]);
@@ -817,34 +896,6 @@ export function CoreTestingForm({
   };
 
 
-  // Socket Listener for real-time inventory updates
-  useEffect(() => {
-    const handleStockUpdate = () => {
-      if (isReadyModalOpen && activeReplaceIndex !== null) {
-        fetchMatchingReadyCores(activeReplaceIndex);
-      }
-    };
-
-    socket.on('readyStockUpdated', handleStockUpdate);
-    return () => {
-      socket.off('readyStockUpdated', handleStockUpdate);
-    };
-  }, [isReadyModalOpen, activeReplaceIndex]);
-
-  // Handle "IN_PROGRESS" status update when tester enters the testing report
-  useEffect(() => {
-    if (isPreTest && (meteringConfigured || protectionConfigured || psConfigured)) {
-      updatePreTestBatchStatus("IN_PROGRESS");
-    }
-  }, [meteringConfigured, protectionConfigured, psConfigured]);
-
-
-
-
-
-
-
-
   const handleSpecChange = (field: string, value: string) => {
     if (isReadOnly) return;
     const updatedSpecs = { ...specs, [field]: value };
@@ -852,13 +903,13 @@ export function CoreTestingForm({
     specsRef.current = updatedSpecs;
 
     // Autosave for Pre-Test
-    if (isPreTest && batchData?.batchId) {
+    if (isPreTest && hasLoadedRef.current && batchData?.batchId) {
       debouncedSaveConfig();
     }
   };
 
   const performConfigSave = async (updatedSpecs?: any) => {
-    if (!isPreTest || !batchData?.batchId || batchData.batchId.startsWith('REUSE-')) return;
+    if (isReadOnly || !hasLoadedRef.current || !isPreTest || !batchData?.batchId || batchData.batchId.startsWith('REUSE-')) return;
     const currentSpecs = updatedSpecs || specsRef.current;
     const currentBsatCols = bsatColumnsRef.current;
     const currentProtCols = protectionBColumnsRef.current;
@@ -1718,13 +1769,22 @@ export function CoreTestingForm({
             internalCoreNo: row.internalCoreNo,
             // Always serialize as measuredMa array so load can restore dynamicValues correctly
             ...(isMetering
-              ? { measuredMa: bsatColumns.map(col => parseFloat(row.dynamicValues[col.id] || '0') || 0) }
+              ? {
+                  measuredMa: bsatColumns.map(col => {
+                    const v = row.dynamicValues[col.id];
+                    if (v === '' || v === undefined || v === null) return null;
+                    const n = parseFloat(v);
+                    return isNaN(n) ? null : n;
+                  })
+                }
               : (() => {
                   const activeCols = isPS ? psBColumns : protectionBColumns;
                   const maArr = activeCols.length > 0
                     ? activeCols.map(col => {
                         const v = row.dynamicValues[col.id];
-                        return (v === '' || v == null) ? null : (parseFloat(v) || 0);
+                        if (v === '' || v === undefined || v === null) return null;
+                        const n = parseFloat(v);
+                        return isNaN(n) ? null : n;
                       })
                     : [parseFloat(row.singleValue || Object.values(row.dynamicValues)[0] || '0') || null];
                   // Also keep `value` for schema backward-compat
@@ -1732,7 +1792,9 @@ export function CoreTestingForm({
                   return { measuredMa: maArr, value: firstVal ?? null };
                 })()
             ),
-            result: row.remark || "F",
+            result: (row.remark === 'Used' || row.remark === 'Reserved' || row.remark === 'PRE TESTED')
+              ? 'PRE_TESTED'
+              : (row.remark || "F"),
             isReplacement: !!row.isReplacement,
             replacedCoreId: row.replacedCoreId || null
           }))
@@ -1746,10 +1808,17 @@ export function CoreTestingForm({
           leLimitMa: bsatColumns.map(col => parseFloat(col.leLimitValue) || 0)
         };
       } else {
+        const activeCols = isPS ? psBColumns : protectionBColumns;
+        const firstCol = activeCols[0];
         finalPayload.testSpecification = {
-          fluxTesla: parseFloat(specs.bFlux) || 0,
-          voltageV: parseFloat(specs.voltage) || 0,
-          iexLimitMa: isPS ? parseFloat(specs.iexLimit || '0') : protectionLimit
+          fluxTesla: firstCol ? (parseFloat(firstCol.bsatValue) || 0) : (parseFloat(specs.bFlux) || 0),
+          voltageV: firstCol ? (parseFloat(firstCol.setMvValue) || 0) : (parseFloat(specs.voltage) || 0),
+          iexLimitMa: firstCol ? (parseFloat(firstCol.leLimitValue) || 0) : (isPS ? parseFloat(specs.iexLimit || '0') : protectionLimit)
+        };
+        finalPayload.testLimits = {
+          bsatGauss: activeCols.map(col => parseFloat(col.bsatValue) || 0),
+          setMilliVolt: activeCols.map(col => parseFloat(col.setMvValue) || 0),
+          leLimitMa: activeCols.map(col => parseFloat(col.leLimitValue) || 0)
         };
       }
 
@@ -1757,6 +1826,7 @@ export function CoreTestingForm({
         // Handle Individual Core Retesting ('REUSE-')
         if (batchData.batchId && batchData.batchId.startsWith('REUSE-')) {
           const firstReading = validReadings[0];
+          let sentToFailed = false;
           if (firstReading) {
             const activeCols = isMetering ? bsatColumns : (isProtectionCore ? protectionBColumns : psBColumns);
             const testResults = {
@@ -1764,20 +1834,28 @@ export function CoreTestingForm({
               result: firstReading.remark || 'P',
               measuredMa: activeCols.map(col => {
                 const v = firstReading.dynamicValues?.[col.id];
-                return (v === '' || v == null) ? null : (parseFloat(v) || 0);
+                if (v === '' || v === undefined || v === null) return null;
+                const n = parseFloat(v);
+                return isNaN(n) ? null : n;
               })
             };
 
             const readyCoreId = (order as any)._id;
-            await axios.post(`/ready-transformers/test-individual/${readyCoreId}`, {
+            const res = await axios.post(`/ready-transformers/test-individual/${readyCoreId}`, {
               specifications: { turns: specs.turnUsed || '10' },
               testResults,
               isPass: firstReading.remark !== 'F',
-              sendToFailedCores: firstReading.remark === 'F'
+              sendToFailedCores: firstReading.remark === 'F',
+              failureReason: firstReading.remark === 'F' ? (getFailureReason(firstReading) || 'Failed Individual Retest') : undefined
             }, { withCredentials: true });
+            sentToFailed = !!res.data?.sentToFailedCores || firstReading.remark === 'F';
           }
 
-          toast.success("Individual Core tested successfully! Core is marked AVAILABLE in Ready Stock.");
+          if (sentToFailed) {
+            toast.warning("Individual core failed retest and was moved to Failed Cores.");
+          } else {
+            toast.success("Individual Core tested successfully! Core is marked AVAILABLE in Ready Stock.");
+          }
           onBack();
           return;
         }
@@ -1823,13 +1901,17 @@ export function CoreTestingForm({
               coreType: coreType,
               turns: specs.turnUsed || '10',
               vendorName: batchData.vendorName || 'VENDOR',
+              testSetup: finalPayload.testSetup,
+              testLimits: batchPayload.testLimits,
               readings: passReadings.map(row => ({
                 internalCoreNo: row.internalCoreNo,
                 vendorCoreNo: row.coreVendorNo,
                 result: 'P',
                 measuredMa: activeCols.map(col => {
                   const v = row.dynamicValues?.[col.id];
-                  return (v === '' || v == null) ? null : (parseFloat(v) || 0);
+                  if (v === '' || v === undefined || v === null) return null;
+                  const n = parseFloat(v);
+                  return isNaN(n) ? null : n;
                 })
               }))
             }, { withCredentials: true });
@@ -2061,6 +2143,7 @@ export function CoreTestingForm({
         <FailedCoresManager
           failedCores={failedCores}
           onBack={() => setShowFailedCores(false)}
+          showBackButton={true}
         />
         {renderReadyStockModals()}
       </>
@@ -2306,7 +2389,7 @@ export function CoreTestingForm({
 
     // Protection Testing Form (after configuration)
     return (
-      <div className="space-y-4 p-2 sm:p-6 max-w-[1600px] mx-auto overflow-x-hidden">
+      <div ref={printRef} className="space-y-4 p-2 sm:p-6 max-w-[1600px] mx-auto overflow-x-hidden">
         <TimerDisplay />
         {isReadOnly && (
           <div className="bg-amber-100 border-l-4 border-amber-500 text-amber-700 p-4 mb-4" role="alert">
@@ -2354,7 +2437,7 @@ export function CoreTestingForm({
               onToggleAutoFill={setMachineAutoFill}
               lastReadingTime={machineLastReading}
             />
-            {protectionConfigured && (
+            {protectionConfigured && !isReadOnly && (
               <Button
                 variant="outline"
                 size="sm"
@@ -2398,10 +2481,12 @@ export function CoreTestingForm({
               Print Labels ({getPassedCores().length})
             </Button>
 
-            <Button size="sm" className="gap-1 bg-green-600 hover:bg-green-700" onClick={() => handleSave()}>
-              <Save className="w-3 h-3" />
-              Save All
-            </Button>
+            {!isReadOnly && (
+              <Button size="sm" className="gap-1 bg-green-600 hover:bg-green-700" onClick={() => handleSave()}>
+                <Save className="w-3 h-3" />
+                Save All
+              </Button>
+            )}
           </div>
         </div>
 
@@ -2443,20 +2528,6 @@ export function CoreTestingForm({
                       reportDate={testDate}
                       batchId={getSafeBatchId(order)}
                     />
-                    {/* DEDICATED PRINT COMPONENT (HIDDEN ON SCREEN) */}
-                    <div className="print-only">
-                      <CoreReportPrint
-                        order={order}
-                        coreType={coreType}
-                        specs={specs}
-                        rows={rows}
-                        bsatColumns={protectionBColumns}
-                        testDate={testDate}
-                        testBy={testBy}
-                        authorizedSignatory={authorizedSignatory}
-                        materialType={protectionCoreTypeM4CRGO}
-                      />
-                    </div>
                   </td>
                 </tr>
 
@@ -2805,6 +2876,21 @@ export function CoreTestingForm({
             )}
           </div>
         </Card>
+        {/* DEDICATED PRINT COMPONENT (HIDDEN ON SCREEN) */}
+        <div className="print-only">
+          <CoreReportPrint
+            order={order}
+            coreType={coreType}
+            specs={specs}
+            rows={rows}
+            bsatColumns={protectionBColumns}
+            testDate={testDate}
+            testBy={testBy}
+            authorizedSignatory={authorizedSignatory}
+            tataRef={tataRef}
+            materialType={protectionCoreTypeM4CRGO}
+          />
+        </div>
         {renderReadyStockModals()}
       </div>
     );
@@ -3049,7 +3135,7 @@ export function CoreTestingForm({
 
     // PS Testing Form (after configuration)
     return (
-      <div className="space-y-4 p-2 sm:p-6 max-w-[1600px] mx-auto overflow-x-hidden">
+      <div ref={printRef} className="space-y-4 p-2 sm:p-6 max-w-[1600px] mx-auto overflow-x-hidden">
         <TimerDisplay />
         {isReadOnly && (
           <div className="bg-amber-100 border-l-4 border-amber-500 text-amber-700 p-4 mb-4" role="alert">
@@ -3097,7 +3183,7 @@ export function CoreTestingForm({
               onToggleAutoFill={setMachineAutoFill}
               lastReadingTime={machineLastReading}
             />
-            {psConfigured && (
+            {psConfigured && !isReadOnly && (
               <Button
                 variant="outline"
                 size="sm"
@@ -3141,10 +3227,12 @@ export function CoreTestingForm({
               Print Labels ({getPassedCores().length})
             </Button>
 
-            <Button size="sm" className="gap-1 bg-green-600 hover:bg-green-700" onClick={() => handleSave()}>
-              <Save className="w-3 h-3" />
-              Save All
-            </Button>
+            {!isReadOnly && (
+              <Button size="sm" className="gap-1 bg-green-600 hover:bg-green-700" onClick={() => handleSave()}>
+                <Save className="w-3 h-3" />
+                Save All
+              </Button>
+            )}
           </div>
         </div>
 
@@ -3186,19 +3274,6 @@ export function CoreTestingForm({
                       reportDate={testDate}
                       batchId={getSafeBatchId(order)}
                     />
-                    <div className="print-only">
-                      <CoreReportPrint
-                        order={order}
-                        coreType={coreType}
-                        specs={specs}
-                        rows={rows}
-                        bsatColumns={psBColumns}
-                        testDate={testDate}
-                        testBy={testBy}
-                        authorizedSignatory={authorizedSignatory}
-                        materialType={psCoreTypeM4CRGO || "M4CRGO"}
-                      />
-                    </div>
                   </td>
                 </tr>
 
@@ -3548,6 +3623,21 @@ export function CoreTestingForm({
             )}
           </div>
         </Card>
+        {/* DEDICATED PRINT COMPONENT (HIDDEN ON SCREEN) */}
+        <div className="print-only">
+          <CoreReportPrint
+            order={order}
+            coreType={coreType}
+            specs={specs}
+            rows={rows}
+            bsatColumns={psBColumns}
+            testDate={testDate}
+            testBy={testBy}
+            authorizedSignatory={authorizedSignatory}
+            tataRef={tataRef}
+            materialType={psCoreTypeM4CRGO || "M4CRGO"}
+          />
+        </div>
         {renderReadyStockModals()}
       </div>
     );
@@ -3837,7 +3927,7 @@ export function CoreTestingForm({
             onToggleAutoFill={setMachineAutoFill}
             lastReadingTime={machineLastReading}
           />
-          {!isPSCore && !isProtectionCore && meteringConfigured && (
+          {!isPSCore && !isProtectionCore && meteringConfigured && !isReadOnly && (
             <Button
               variant="outline"
               size="sm"
@@ -3881,10 +3971,12 @@ export function CoreTestingForm({
             Print Labels ({getPassedCores().length})
           </Button>
 
-          <Button size="sm" className="gap-1 bg-green-600 hover:bg-green-700" onClick={() => handleSave()}>
-            <Save className="w-3 h-3" />
-            Save All
-          </Button>
+          {!isReadOnly && (
+            <Button size="sm" className="gap-1 bg-green-600 hover:bg-green-700" onClick={() => handleSave()}>
+              <Save className="w-3 h-3" />
+              Save All
+            </Button>
+          )}
         </div>
       </div>
 

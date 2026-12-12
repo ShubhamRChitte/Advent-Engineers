@@ -220,7 +220,7 @@ router.post('/completed-status', isAuthenticated, async (req, res) => {
 router.put('/:orderId/approve', isAuthenticated, async (req, res) => {
     try {
         const { orderId } = req.params;
-        const { type } = req.body;
+        const { type } = req.body || {};
         const mongoose = require('mongoose');
 
         const record = await HeatingRecordModel.findOne({ orderId, transformerType: { $regex: type || '', $options: 'i' } });

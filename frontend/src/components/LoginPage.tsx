@@ -48,14 +48,16 @@ export function LoginPage({ onLogin }: LoginPageProps) {
           employeeId: data.user.employeeId,
           role: data.user.role,
           department: data.user.department,
+          departments: data.user.departments,
+          designation: data.user.designation,
         };
         onLogin(user);
       } else {
         setError(data.message || 'Login failed');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Login error:', err);
-      setError('Unable to connect to server');
+      setError(err?.response?.data?.message || 'Unable to connect to server');
     } finally {
       setLoading(false);
     }

@@ -145,8 +145,8 @@ const cascadeDeleteTransformer = async (transformerId) => {
     const transformer = await TransformerModel.findById(transformerId).lean();
     if (transformer) {
         await FailedTransformerModel.deleteMany({ transformerId });
-        await CTTimerModel.deleteMany({ transformerId: transformer.uniqueId });
-        await PTTimerModel.deleteMany({ transformerId: transformer.uniqueId });
+        await CTTimerModel.deleteMany({ transformerId });
+        await PTTimerModel.deleteMany({ transformerId });
         await NotificationModel.deleteMany({ unitId: transformer.uniqueId });
         await ReadyTransformerModel.deleteMany({ "transformerId.uniqueId": transformer.uniqueId }); 
         await SecondaryMeteringTestModel.deleteMany({ uniqueId: transformer.uniqueId });
@@ -154,7 +154,7 @@ const cascadeDeleteTransformer = async (transformerId) => {
         await ProtectionCoreTestModel.deleteMany({ uniqueId: transformer.uniqueId });
         await HeatingRecordModel.updateMany(
             {},
-            { $pull: { blocks: { transformerId: transformer.uniqueId } } }
+            { $pull: { blocks: { $or: [{ transformerId: transformer.uniqueId }, { serialNumber: transformer.uniqueId }] } } }
         );
     }
     await TransformerModel.findByIdAndDelete(transformerId);

@@ -57,6 +57,7 @@ export function FailedCoresPage() {
                 <FailedCoresManager
                     failedCores={failedCores}
                     onBack={() => mutate()}
+                    onRefresh={() => mutate()}
                 />
             </div>
         </div>

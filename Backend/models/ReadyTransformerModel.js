@@ -42,6 +42,16 @@ const ReadyTransformerSchema = new mongoose.Schema({
     required: false,
     default: {}
   },
+  testSetup: {
+    type: Object,
+    required: false,
+    default: {}
+  },
+  testLimits: {
+    type: Object,
+    required: false,
+    default: {}
+  },
   testedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "User"

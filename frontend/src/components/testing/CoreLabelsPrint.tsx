@@ -93,7 +93,7 @@ export function CoreLabelsPrint({ cores, order, coreType, onBack }: CoreLabelsPr
             <div className="grid grid-cols-3 gap-4 mt-4 text-sm">
               <div>
                 <span className="text-gray-600">Order ID:</span>
-                <span className="font-bold ml-2">{order.orderId}</span>
+                <span className="font-bold ml-2">{order.orderId || order.jobId}</span>
               </div>
               <div>
                 <span className="text-gray-600">Job ID:</span>

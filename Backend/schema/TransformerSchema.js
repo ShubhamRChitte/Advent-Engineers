@@ -282,7 +282,8 @@ const TransformerSchema = new Schema({
       },
       final_test: { type: TestStageSchema, default: {} },
       pt_test: { type: Schema.Types.Mixed, default: {} },
-      pt_pretest_test: { type: Schema.Types.Mixed, default: {} }
+      pt_pretest_test: { type: Schema.Types.Mixed, default: {} },
+      pt_inspection_data: { type: Schema.Types.Mixed, default: {} }
     },
 
   // Granular Assignments (Per-Unit)
@@ -349,6 +350,12 @@ const TransformerSchema = new Schema({
   finalReportData: {
     type: Schema.Types.Mixed,
     default: null
+  },
+
+  // Stores CT Inspection data saved via /api/final/inspection/:id
+  inspectionData: {
+    type: Schema.Types.Mixed,
+    default: {}
   }
 }, { timestamps: true });
 

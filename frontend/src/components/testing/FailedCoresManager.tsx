@@ -24,6 +24,8 @@ import { FailedCoreReturnForm } from './FailedCoreReturnForm';
 interface FailedCoresManagerProps {
   failedCores: FailedCore[];
   onBack: () => void;
+  showBackButton?: boolean;
+  onRefresh?: () => void;
 }
 
 // Production-Safe Helper: Normalizes strings to prevent crashes
@@ -31,7 +33,7 @@ const safeLower = (value: string | undefined | null): string => {
   return (value || "").toString().toLowerCase();
 };
 
-export function FailedCoresManager({ failedCores, onBack }: FailedCoresManagerProps) {
+export function FailedCoresManager({ failedCores, onBack, showBackButton = false, onRefresh }: FailedCoresManagerProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [localCores, setLocalCores] = useState<FailedCore[]>([]);
   const [selectedCores, setSelectedCores] = useState<string[]>([]);
@@ -157,6 +159,7 @@ export function FailedCoresManager({ failedCores, onBack }: FailedCoresManagerPr
     ));
     setSelectedCores(prev => prev.filter(id => !returnedIds.includes(id)));
     setShowReturnModal(false);
+    if (onRefresh) onRefresh();
   };
 
   const groupByOrder = () => {
@@ -339,8 +342,6 @@ export function FailedCoresManager({ failedCores, onBack }: FailedCoresManagerPr
     }
 
     try {
-      // API Call to backend
-      const { default: axios } = await import('axios');
       const res = await axios.put(`/failed-cores/${coreId}/return`, {}, { withCredentials: true });
 
       if (res.data.success) {
@@ -349,6 +350,7 @@ export function FailedCoresManager({ failedCores, onBack }: FailedCoresManagerPr
         setLocalCores(prev => prev.map(c =>
           c._id === coreId ? { ...c, status: "RETURNED" } : c
         ));
+        if (onRefresh) onRefresh();
       }
     } catch (err: any) {
       alert(err.response?.data?.message || "Failed to return core to vendor");
@@ -360,12 +362,12 @@ export function FailedCoresManager({ failedCores, onBack }: FailedCoresManagerPr
     if (!window.confirm(`Are you sure you want to return ${selectedCores.length} selected cores?`)) return;
 
     try {
-      const { default: axios } = await import('axios');
       const res = await axios.post(`/failed-cores/bulk-return`, { coreIds: selectedCores }, { withCredentials: true });
       if (res.data.success) {
         alert(res.data.message);
         setLocalCores(prev => prev.map(c => c._id && selectedCores.includes(c._id) ? { ...c, status: "RETURNED" } : c));
         setSelectedCores([]);
+        if (onRefresh) onRefresh();
       }
     } catch (err: any) {
       alert("Failed to perform bulk return");
@@ -382,6 +384,7 @@ export function FailedCoresManager({ failedCores, onBack }: FailedCoresManagerPr
         alert("Core return undone successfully.");
         setLocalCores(prev => prev.map(c => c._id === coreId ? { ...c, status: "FAILED" } : c));
         setSelectedCores(prev => prev.filter(id => id !== coreId));
+        if (onRefresh) onRefresh();
       }
     } catch (err: any) {
       alert(err.response?.data?.message || "Failed to undo return");
@@ -402,6 +405,7 @@ export function FailedCoresManager({ failedCores, onBack }: FailedCoresManagerPr
         setLocalCores(prev => prev.map(c => 
           (c as any)._id === (core as any)._id ? { ...c, status: 'REUSED' } : c
         ));
+        if (onRefresh) onRefresh();
       } else {
         toast.error(res.data.message || "Failed to reuse core.");
       }
@@ -436,6 +440,17 @@ export function FailedCoresManager({ failedCores, onBack }: FailedCoresManagerPr
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
+          {showBackButton && (
+            <Button
+              variant="outline"
+              onClick={onBack}
+              size="sm"
+              className="mb-2 gap-1"
+            >
+              <ArrowLeft className="w-3 h-3" />
+              Back to Testing
+            </Button>
+          )}
           <h2 className="text-2xl font-bold text-red-700 flex items-center gap-2">
             <AlertTriangle className="w-6 h-6" />
             Failed Cores Management

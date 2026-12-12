@@ -1,10 +1,12 @@
-require("dotenv").config({ path: require('path').join(__dirname, '.env'), override: true });
+if (process.env.NODE_ENV !== 'test') {
+  require("dotenv").config({ path: require('path').join(__dirname, '.env'), override: true });
 
-const dns = require('dns');
-try {
-  dns.setServers(['8.8.8.8', '1.1.1.1', '8.8.4.4']);
-} catch (e) {
-  console.warn("Could not set custom DNS servers:", e);
+  const dns = require('dns');
+  try {
+    dns.setServers(['8.8.8.8', '1.1.1.1', '8.8.4.4']);
+  } catch (e) {
+    console.warn("Could not set custom DNS servers:", e);
+  }
 }
 
 const express = require('express');
@@ -50,7 +52,7 @@ const ReadyTransformerModel = require("./models/ReadyTransformerModel");
 const app = express();
 app.set('trust proxy', 1); // Trust first proxy for Render deployment and rate limiting
 
-mongoose
+const dbReady = mongoose
   .connect(uri, { serverSelectionTimeoutMS: 5000, socketTimeoutMS: 45000 })
   .then(async () => {
     console.log("MongoDB is connected successfully");
@@ -582,7 +584,7 @@ app.post('/api/strict-approvals/:id/resolve', async (req, res) => {
           console.log(`[STRICT APPROVAL] Transformer ${approval.unitId} approved and moved to ${targetStageApprove}.`);
         } else {
           const { FailedTransformerModel } = require('./models/FailedTransformerModel');
-          transformer.currentStage = 'admin-review';
+          transformer.currentStage = 'admin_review';
           transformer.adminReviewDetails = {
             lockedStage: targetStageReject,
             returnTargetStage: targetStageReject,
@@ -936,10 +938,15 @@ io.on('connection', (socket) => {
   });
 });
 
-initReservationCleanup();
+if (process.env.NODE_ENV !== 'test') {
+  initReservationCleanup();
+}
 
 server.listen(PORT, () => {
   console.log(`App Started! Server running on port ${PORT}`);
 });
 
+server.app = app;
+server.io = io;
+server.dbReady = dbReady;
 module.exports = server;

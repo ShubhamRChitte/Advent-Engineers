@@ -14,9 +14,25 @@ router.post('/', isAuthenticated, async (req, res) => {
     try {
         const { vendorName, vendorId, returnDate, cores, remarks } = req.body;
 
-        // 1. Generate unique return number
-        const count = await ReturnFormModel.countDocuments();
-        const returnNumber = `RF-${new Date().getFullYear()}-${String(count + 1).padStart(4, '0')}`;
+        // 1. Generate unique return number atomically (seeding from existing count if counter is new)
+        const { CounterModel } = require('../models/CounterModel');
+        const year = new Date().getFullYear();
+        const counterId = `return_form_${year}`;
+        const existingCounter = await CounterModel.findOne({ id: counterId }).session(session);
+        if (!existingCounter) {
+            const existingCount = await ReturnFormModel.countDocuments().session(session);
+            await CounterModel.findOneAndUpdate(
+                { id: counterId },
+                { $setOnInsert: { id: counterId, seq: existingCount } },
+                { upsert: true, session }
+            );
+        }
+        const seqDoc = await CounterModel.findOneAndUpdate(
+            { id: counterId },
+            { $inc: { seq: 1 } },
+            { new: true, session }
+        );
+        const returnNumber = `RF-${year}-${String(seqDoc.seq).padStart(4, '0')}`;
 
         // 2. Create Return Form
         const returnForm = new ReturnFormModel({
@@ -26,13 +42,13 @@ router.post('/', isAuthenticated, async (req, res) => {
             returnDate: returnDate || new Date(),
             cores,
             remarks,
-            createdBy: req.user.name || "System"
+            createdBy: req.user.name || req.user.fullName || "System"
         });
 
         await returnForm.save({ session });
 
-        // 3. Update all linked FailedCores
-        const coreIds = cores.map(c => c.failedCoreId);
+        // 3. Update all linked FailedCores & original test records
+        const coreIds = cores.map(c => c.failedCoreId).filter(Boolean);
         await FailedCoreModel.updateMany(
             { _id: { $in: coreIds } },
             {
@@ -41,11 +57,24 @@ router.post('/', isAuthenticated, async (req, res) => {
                     returnStatus: 'RETURNED',
                     returnedDate: returnDate || new Date(),
                     returnFormId: returnForm._id,
-                    returnedBy: req.user.name || "System"
+                    returnedBy: req.user.name || req.user.fullName || "System"
                 }
             },
             { session }
         );
+
+        const { MeteringCoreTestModel } = require('../models/MeteringCoreTestModel');
+        const { ProtectionCoreTestModel } = require('../models/ProtectionCoreTestModel');
+        const updatedFailedCores = await FailedCoreModel.find({ _id: { $in: coreIds } }).session(session).lean();
+        for (const fc of updatedFailedCores) {
+            if (!fc.orderId || !fc.internalCoreNo) continue;
+            const Model = fc.coreType === 'METERING' ? MeteringCoreTestModel : ProtectionCoreTestModel;
+            await Model.updateOne(
+                { orderId: fc.orderId, "readings.internalCoreNo": fc.internalCoreNo },
+                { $set: { "readings.$.status": "RETURNED" } },
+                { session }
+            );
+        }
 
         await session.commitTransaction();
         session.endSession();

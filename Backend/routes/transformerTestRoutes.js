@@ -10,6 +10,12 @@ const { ProtectionCoreTestModel } = require("../models/ProtectionCoreTestModel")
 const AccuracyLimit = require('../models/AccuracyLimit.cjs');
 const { isAuthenticated } = require('../middlewares/authMiddleware');
 
+function toStageStatus(secondaryStatus) {
+  if (secondaryStatus === 'Pass') return 'Completed';
+  if (secondaryStatus === 'Fail') return 'Failed';
+  return 'In Progress';
+}
+
 async function getCoreTurns(coreId) {
   try {
     const meteringDoc = await MeteringCoreTestModel.findOne({ "readings.internalCoreNo": coreId });
@@ -654,7 +660,7 @@ router.post("/transformer-secondary-metering-tests", async (req, res) => {
         transformerDoc.testHistory.secondary_test = {};
       }
 
-      transformerDoc.testHistory.secondary_test.status = finalStatus;
+      transformerDoc.testHistory.secondary_test.status = toStageStatus(finalStatus);
       transformerDoc.testHistory.secondary_test.tester = tester;
       transformerDoc.testHistory.secondary_test.timestamp = new Date();
 
@@ -683,6 +689,7 @@ router.post("/transformer-secondary-metering-tests", async (req, res) => {
     res.status(201).json({
       success: true,
       message: "Secondary Metering Test Saved",
+      isOverallPass,
       data: testRecord
     });
 
@@ -759,7 +766,7 @@ router.post("/transformer-secondary-ps-tests", async (req, res) => {
         r.internalCoreNo !== coreId && r.coreId !== coreId
       );
       transformer.testHistory.secondary_test.ps_results = [...otherCoresResults, ...newResults];
-      transformer.testHistory.secondary_test.status = finalStatus;
+      transformer.testHistory.secondary_test.status = toStageStatus(finalStatus);
       transformer.testHistory.secondary_test.timestamp = new Date();
 
       if (!transformer.testHistory.secondary_test.reportDate) {
@@ -864,7 +871,7 @@ router.post("/transformer-secondary-protection-tests", async (req, res) => {
         r.internalCoreNo !== coreId && r.coreId !== coreId
       );
       transformer.testHistory.secondary_test.protection_results = [...otherCoresResults, ...newResults];
-      transformer.testHistory.secondary_test.status = finalStatus;
+      transformer.testHistory.secondary_test.status = toStageStatus(finalStatus);
       transformer.testHistory.secondary_test.timestamp = new Date();
 
       if (!transformer.testHistory.secondary_test.reportDate) {

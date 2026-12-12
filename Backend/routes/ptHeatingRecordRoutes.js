@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const TransformerModel = require('../models/TransformerModel');
+const { TransformerModel } = require('../models/TransformerModel');
 
 const { isAuthenticated } = require('../middlewares/authMiddleware');
 

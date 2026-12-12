@@ -7,7 +7,8 @@
     "start-desktop": "electron .",
     "build-exe": "electron-builder --win",
     "dev": "nodemon index.js",
-    "test": "echo \"No tests yet\""
+    "test": "node tests/helpers/runVitestWithReport.js",
+    "test:watch": "vitest"
   },
   "build": {
     "appId": "com.adventengineers.admin",
@@ -23,7 +24,12 @@
     "files": [
       "**/*",
       ".env",
-      "frontend-build/**/*"
+      "frontend-build/**/*",
+      "!tests/**",
+      "!.cache/**",
+      "!vitest.config.js",
+      "!debug_api_log.txt",
+      "!error_log.txt"
     ],
     "asar": true,
     "publish": [
@@ -37,6 +43,11 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
+  "config": {
+    "mongodbMemoryServer": {
+      "downloadDir": "./.cache/mongodb-binaries"
+    }
+  },
   "description": "",
   "dependencies": {
     "axios": "^1.13.5",
@@ -68,6 +79,9 @@
   "devDependencies": {
     "electron": "^42.5.0",
     "electron-builder": "^26.15.3",
-    "nodemon": "^3.1.11"
+    "mongodb-memory-server": "^12.0.0",
+    "nodemon": "^3.1.11",
+    "supertest": "^7.3.2",
+    "vitest": "^5.1.2"
   }
 }

@@ -52,6 +52,13 @@ const ProtectionCoreTestSchema = new Schema({
     iexLimitMa: Number    // Iex limit in mA
   },
 
+  // ---- MULTI-COLUMN LIMITS (Protection / PS) ----
+  testLimits: {
+    bsatGauss: [Number],
+    setMilliVolt: [Number],
+    leLimitMa: [Number]
+  },
+
   // ---- ACTUAL READINGS ----
   readings: [
     {

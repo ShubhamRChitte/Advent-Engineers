@@ -147,18 +147,40 @@ exports.updateBatchStatus = async (req, res) => {
     if (testLimits) batch.testLimits = testLimits;
     
     if (readings) {
-      batch.readings = readings;
-      
+      // Merge incoming tested readings with existing skeleton/untested readings by internalCoreNo
+      // so partial saves do not wipe out pre-generated untested core IDs.
+      const existingReadings = Array.isArray(batch.readings) ? batch.readings : [];
+      const incomingMap = new Map();
+      readings.forEach(r => {
+        if (r && r.internalCoreNo) {
+          incomingMap.set(String(r.internalCoreNo), r);
+        }
+      });
+
+      const mergedReadings = existingReadings.map(existing => {
+        const key = existing && existing.internalCoreNo ? String(existing.internalCoreNo) : null;
+        if (key && incomingMap.has(key)) {
+          const updated = incomingMap.get(key);
+          incomingMap.delete(key);
+          return updated;
+        }
+        return existing;
+      });
+      incomingMap.forEach(r => mergedReadings.push(r));
+
+      batch.readings = mergedReadings;
+      batch.markModified('readings');
+
       // Recalculate passed and failed counts
-      batch.passedCount = readings.filter(r => 
+      batch.passedCount = mergedReadings.filter(r => 
         r.result === 'P' || r.result === 'PRE_TESTED' || r.result === 'PRE TESTED'
       ).length;
       
-      const currentlyFailed = readings.filter(r => r.result === 'F').length;
+      const currentlyFailed = mergedReadings.filter(r => r.result === 'F').length;
       batch.failedCount = (batch.discardedCount || 0) + currentlyFailed;
       
-      const totalTested = batch.passedCount + currentlyFailed;
-      // Auto-complete if all cores are tested
+      const totalTested = batch.passedCount + currentlyFailed + (batch.discardedCount || 0);
+      // Auto-complete only if all cores in batch are actually tested
       if (totalTested >= batch.numberOfCores && batch.numberOfCores > 0) {
         batch.status = 'COMPLETED';
       }
@@ -184,6 +206,8 @@ exports.updateBatchStatus = async (req, res) => {
               class: (batch.testSetup && batch.testSetup.classType) || "N/A"
             },
             testResults: reading,
+            testSetup: batch.testSetup || {},
+            testLimits: batch.testLimits || {},
             testedAt: new Date()
           };
           
@@ -395,6 +419,8 @@ exports.approveBatch = async (req, res) => {
           class: (batch.testSetup && batch.testSetup.classType) || "N/A"
         },
         testResults: r,
+        testSetup: batch.testSetup || {},
+        testLimits: batch.testLimits || {},
         testedAt: new Date()
       };
     }).filter(entry => entry !== null);

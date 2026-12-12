@@ -14,14 +14,34 @@ router.put('/approve/:orderId', isAuthenticated, async (req, res) => {
 
         // 1. Identify User and Stage
         const user = req.user;
-        const testerName = user.name || user.fullName; // Fallback handled
+        const userDepts = Array.isArray(user.departments) && user.departments.length > 0
+            ? user.departments
+            : (Array.isArray(user.department) ? user.department : [user.department].filter(Boolean));
+        const isAdminUser = user.designation === 'Admin' || user.role === 'admin' || userDepts.some(d => ['Management', 'Office', 'Admin'].includes(d));
+
+        const namesToCheck = [
+            user.name,
+            user.fullName,
+            user.fullName && user.employeeId ? `${user.fullName} (${user.employeeId})` : null,
+            user.fullName && user.employeeId ? `${user.fullName} (${user.employeeId.toLowerCase()})` : null,
+            user.fullName && user.employeeId ? `${user.fullName} (${user.employeeId.toUpperCase()})` : null,
+            (user.name || '').trim(),
+            (user.fullName || '').trim()
+        ].filter(Boolean);
 
         // 2. BULK UPDATE
-        // Update transformers for this order, in 'core' stage, AND assigned to this user
+        // Update transformers for this order, in 'core' stage, matching assigned user or unassigned (consistent with /assigneed_orders)
         const updateQuery = {
             orderId: orderId,
             currentStage: 'core',
-            "assignments.core_tester": testerName // Strict User Check
+            ...(isAdminUser ? {} : {
+                $or: [
+                    { "assignments.core_tester": { $in: namesToCheck } },
+                    { "assignments.core_tester": { $exists: false } },
+                    { "assignments.core_tester": null },
+                    { "assignments.core_tester": "" }
+                ]
+            })
         };
 
         const updateResult = await TransformerModel.updateMany(

@@ -269,7 +269,7 @@ router.get('/', isAuthenticated, async (req, res) => {
 
         // 4. Pagination Validation (Prevents 500 errors from NaN/Negative values)
         const pageNum = Math.max(1, parseInt(page) || 1);
-        const limitNum = Math.max(1, Math.min(100, parseInt(limit) || 50));
+        const limitNum = Math.max(1, Math.min(2000, parseInt(limit) || 50));
         const skip = (pageNum - 1) * limitNum;
 
         // 5. Execute Query

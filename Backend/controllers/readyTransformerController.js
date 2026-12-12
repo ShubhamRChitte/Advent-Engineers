@@ -71,6 +71,8 @@ exports.batchAddReadyTransformers = async (req, res) => {
           coreId: targetCoreId,
           batchId,
           coreType,
+          initialVendorName: vendorName || (batch ? batch.vendorName : ''),
+          vendorCoreNo: reading.vendorCoreNo || '',
           specifications: {
             turns,
             ratio: testSetup?.ratio || '',
@@ -78,6 +80,8 @@ exports.batchAddReadyTransformers = async (req, res) => {
             class: testSetup?.class || ''
           },
           testResults: reading,
+          testSetup: testSetup || (batch && batch.testSetup) || {},
+          testLimits: testLimits || testSpecification || (batch && batch.testLimits) || {},
           createdFrom: batchId.startsWith('REUSE') ? "REUSE" : "PRE_TEST",
           testedBy: userId,
           status: "available"
@@ -114,8 +118,14 @@ exports.batchAddReadyTransformers = async (req, res) => {
       );
     }
 
-    // 3. Update Batch Status ONLY if all cores in batch are fully tested
-    const totalTested = (batch.passedCount || 0) + (batch.failedCount || 0) + (batch.discardedCount || 0) + passingReadings.length + failingReadings.length;
+    // 3. Update Batch Status ONLY if all cores in batch are truly tested (avoid double-counting readings already in batch.readings)
+    const readingIdsInBatch = new Set((batch.readings || []).map(r => String(r.internalCoreNo)));
+    const existingTested = (batch.readings || []).filter(r =>
+      r.result === 'P' || r.result === 'PRE_TESTED' || r.result === 'PRE TESTED' || r.result === 'F'
+    ).length;
+    const newPassCount = passingReadings.filter(r => !readingIdsInBatch.has(String(r.internalCoreNo))).length;
+    const newFailCount = failingReadings.filter(r => !readingIdsInBatch.has(String(r.internalCoreNo))).length;
+    const totalTested = existingTested + (batch.discardedCount || 0) + newPassCount + newFailCount;
     if (totalTested >= (batch.numberOfCores || 0) && (batch.numberOfCores || 0) > 0) {
       batch.status = "COMPLETED";
     } else {
@@ -349,7 +359,7 @@ exports.getAvailableForOrder = async (req, res) => {
     const query = {
       $or: [
         { status: "available" },
-        { linkedOrderId: orderId }
+        { linkedOrderId: orderId, status: { $ne: "used" } }
       ]
     };
     if (normalizedType) {
@@ -385,18 +395,31 @@ exports.assignToOrder = async (req, res) => {
       else if (lower === 'protection') normalizedType = 'Protection';
     }
 
-    // 1. Release all currently assigned ready stock cores of this type for this order
+    // 1. Release currently reserved ready stock cores of this type for this order (never release 'used' cores)
     await ReadyTransformer.updateMany(
-      { linkedOrderId: orderId, coreType: normalizedType },
+      { linkedOrderId: orderId, coreType: normalizedType, status: "reserved" },
       { $set: { linkedOrderId: null, status: "available" } }
     );
 
-    // 2. Assign the new selection
+    // 2. Assign the new selection (only if available or already reserved for this order — never steal from another order)
     if (coreIds && coreIds.length > 0) {
-      await ReadyTransformer.updateMany(
-        { coreId: { $in: coreIds }, coreType: normalizedType },
+      const assignResult = await ReadyTransformer.updateMany(
+        {
+          coreId: { $in: coreIds },
+          coreType: normalizedType,
+          $or: [
+            { status: "available" },
+            { linkedOrderId: orderId, status: "reserved" }
+          ]
+        },
         { $set: { linkedOrderId: orderId, status: "reserved", reservationExpiresAt: null } }
       );
+      if (assignResult.matchedCount < coreIds.length) {
+        return res.status(409).json({
+          success: false,
+          message: "One or more selected cores are no longer available. Please refresh and try again."
+        });
+      }
     }
 
     if (global.io) global.io.emit("readyStockUpdated");
@@ -434,12 +457,16 @@ exports.testIndividualReadyTransformer = async (req, res) => {
       let failedRecord = await FailedCoreModel.findOne({ internalCoreNo: core.coreId });
       if (failedRecord) {
         failedRecord.status = "FAILED";
+        failedRecord.vendorCoreNo = failedRecord.vendorCoreNo || core.vendorCoreNo || core.initialVendorName || "N/A";
         failedRecord.failureReason = failureReason || testResults?.remark || "Failed Individual Retest in Ready Stock";
         failedRecord.failedAt = new Date();
         await failedRecord.save();
       } else {
         await FailedCoreModel.create({
           internalCoreNo: core.coreId,
+          vendorCoreNo: core.vendorCoreNo || core.initialVendorName || "N/A",
+          vendorName: core.initialVendorName || "",
+          batchId: core.batchId || "",
           coreType: (core.coreType || 'Metering').toUpperCase(),
           failureReason: failureReason || testResults?.remark || "Failed Individual Retest in Ready Stock",
           failureStage: "READY_STOCK_RETEST",

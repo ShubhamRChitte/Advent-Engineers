@@ -349,20 +349,22 @@ exports.updateOrder = async (req, res) => {
         for (let i = oldQuantity; i > newQuantity; i--) {
           const uniqueId = `TR-${order.jobId}-${String(i).padStart(3, '0')}`;
           
-          await TransformerModel.deleteOne({ uniqueId });
+          const deletedTransformer = await TransformerModel.findOneAndDelete({ uniqueId });
           await MeteringCoreTestModel.deleteMany({ uniqueId });
           await ProtectionCoreTestModel.deleteMany({ uniqueId });
           await SecondaryMeteringTestModel.deleteMany({ uniqueId });
           
           await HeatingRecordModel.updateMany(
             { orderId: order._id },
-            { $pull: { blocks: { transformerId: uniqueId } } }
+            { $pull: { blocks: { serialNumber: uniqueId } } }
           );
 
           await FailedCoreModel.deleteMany({ uniqueId });
-          await FailedTransformerModel.deleteMany({ uniqueId });
-          await CTTimerModel.deleteMany({ transformerId: uniqueId });
-          await PTTimerModel.deleteMany({ transformerId: uniqueId });
+          if (deletedTransformer) {
+            await FailedTransformerModel.deleteMany({ transformerId: deletedTransformer._id });
+            await CTTimerModel.deleteMany({ transformerId: deletedTransformer._id });
+            await PTTimerModel.deleteMany({ transformerId: deletedTransformer._id });
+          }
           await NotificationModel.deleteMany({ unitId: uniqueId });
         }
       }

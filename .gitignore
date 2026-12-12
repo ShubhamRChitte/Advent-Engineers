@@ -6,3 +6,7 @@ temp/
 desktop-dist/
 frontend-build/
 machine-bridge/
+.cache/
+test-results/
+playwright-report/
+reports/
