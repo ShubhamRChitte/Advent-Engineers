@@ -28,10 +28,12 @@ import {
   Area
 } from 'recharts';
 import ReadyAnalyticsDashboard from './ReadyAnalyticsDashboard';
+import { useIsNarrowViewport } from '../../hooks/useIsNarrowViewport';
 
 export function AdminAnalyticsDashboard() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const isNarrowViewport = useIsNarrowViewport();
 
   useEffect(() => {
     fetchAnalytics();
@@ -146,7 +148,7 @@ export function AdminAnalyticsDashboard() {
 
       {/* Main Charts Section */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        <Card className="p-8 shadow-sm hover:shadow-md transition-shadow border-gray-100">
+        <Card className="app-analytics-chart-card min-w-0 p-8 shadow-sm hover:shadow-md transition-shadow border-gray-100">
           <div className="flex items-center gap-3 mb-8">
             <div className="p-2 bg-blue-50 rounded-lg">
               <Layers className="w-5 h-5 text-blue-600" />
@@ -156,12 +158,23 @@ export function AdminAnalyticsDashboard() {
               <p className="text-xs text-gray-400">Unit distribution across stages</p>
             </div>
           </div>
-          <div className="h-[350px] w-full">
+          <div className="h-[350px] w-full min-w-0">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={stageChartData} layout="vertical" margin={{ left: 20 }}>
+              <BarChart
+                data={stageChartData}
+                layout="vertical"
+                margin={{ left: isNarrowViewport ? 0 : 20, right: isNarrowViewport ? 8 : 12, top: 8, bottom: 8 }}
+              >
                 <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} stroke="#f1f5f9" />
                 <XAxis type="number" hide />
-                <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} fontSize={12} width={100} />
+                <YAxis
+                  dataKey="name"
+                  type="category"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: isNarrowViewport ? 10 : 12, fill: '#64748b' }}
+                  width={isNarrowViewport ? 116 : 100}
+                />
                 <Tooltip 
                   cursor={{ fill: '#f8fafc' }}
                   contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
@@ -176,7 +189,7 @@ export function AdminAnalyticsDashboard() {
           </div>
         </Card>
 
-        <Card className="p-8 shadow-sm hover:shadow-md transition-shadow border-gray-100">
+        <Card className="app-analytics-chart-card min-w-0 p-8 shadow-sm hover:shadow-md transition-shadow border-gray-100">
           <div className="flex items-center gap-3 mb-8">
             <div className="p-2 bg-purple-50 rounded-lg">
               <TrendingUp className="w-5 h-5 text-purple-600" />
@@ -186,9 +199,12 @@ export function AdminAnalyticsDashboard() {
               <p className="text-xs text-gray-400">Monthly units passed final testing</p>
             </div>
           </div>
-          <div className="h-[350px] w-full">
+          <div className="h-[350px] w-full min-w-0">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={data.monthlyTrend.reverse()}>
+              <AreaChart
+                data={[...data.monthlyTrend].reverse()}
+                margin={{ left: isNarrowViewport ? -18 : 0, right: 8 }}
+              >
                 <defs>
                   <linearGradient id="colorCount" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.3}/>
@@ -201,10 +217,16 @@ export function AdminAnalyticsDashboard() {
                     tickFormatter={(val) => `Month ${val.month}`}
                     axisLine={false}
                     tickLine={false}
-                    fontSize={12}
-                    tick={{ fill: '#94a3b8' }}
+                    tick={{ fill: '#94a3b8', fontSize: isNarrowViewport ? 10 : 12 }}
+                    minTickGap={isNarrowViewport ? 28 : 16}
+                    interval="preserveStartEnd"
                 />
-                <YAxis axisLine={false} tickLine={false} fontSize={12} tick={{ fill: '#94a3b8' }} />
+                <YAxis
+                  axisLine={false}
+                  tickLine={false}
+                  width={isNarrowViewport ? 36 : 60}
+                  tick={{ fill: '#94a3b8', fontSize: isNarrowViewport ? 10 : 12 }}
+                />
                 <Tooltip 
                     contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
                 />

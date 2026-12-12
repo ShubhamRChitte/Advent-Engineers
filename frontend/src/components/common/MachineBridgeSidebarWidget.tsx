@@ -1,10 +1,10 @@
 import React from 'react';
 import { useMachineBridge } from '@/utils/useMachineBridge';
-import { Radio, CheckCircle2 } from 'lucide-react';
+import { Radio, CheckCircle2, RefreshCw } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 export function MachineBridgeSidebarWidget() {
-  const { isConnected, activeProfile, lastReadingTime, autoFillEnabled, setAutoFillEnabled } = useMachineBridge({
+  const { isConnected, activeProfile, lastReadingTime, autoFillEnabled, setAutoFillEnabled, reconnect } = useMachineBridge({
     targetForm: 'ALL',
   });
 
@@ -51,7 +51,7 @@ export function MachineBridgeSidebarWidget() {
                   ? activeProfile ? activeProfile : 'Ready for readings'
                   : 'Manual entry active'}
               </span>
-              {isConnected && (
+              {isConnected ? (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -66,6 +66,19 @@ export function MachineBridgeSidebarWidget() {
                   title={autoFillEnabled ? 'Auto-injection active' : 'Auto-injection paused'}
                 >
                   {autoFillEnabled ? 'AUTO ON' : 'PAUSED'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    reconnect();
+                  }}
+                  className="px-2 py-0.5 rounded text-[10px] font-bold shrink-0 transition-colors bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 hover:border-slate-400 flex items-center gap-1 shadow-2xs"
+                  title="Check if Machine Link Studio is started on port 9876"
+                >
+                  <RefreshCw className="w-2.5 h-2.5 text-slate-500" />
+                  Retry
                 </button>
               )}
             </div>

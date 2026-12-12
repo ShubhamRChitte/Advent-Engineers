@@ -53,6 +53,9 @@ class BridgeConnectionManager {
   private lastReadingTime: Date | null = null;
   private reconnectTimer: any = null;
   private wsUrl: string = DEFAULT_WS_URL;
+  private retryAttempts: number = 0;
+  private readonly maxAutoRetries: number = 3;
+  private hasLoggedOffline: boolean = false;
 
   static getInstance(): BridgeConnectionManager {
     if (!BridgeConnectionManager.instance) {
@@ -83,6 +86,20 @@ class BridgeConnectionManager {
     };
   }
 
+  public reconnect() {
+    clearTimeout(this.reconnectTimer);
+    this.retryAttempts = 0;
+    this.hasLoggedOffline = false;
+    if (this.ws) {
+      try {
+        this.ws.close();
+      } catch {}
+      this.ws = null;
+    }
+    console.info('%c[Machine Bridge]%c Probing connection to :9876...', 'color: #003a70; font-weight: bold;', 'color: #64748b;');
+    this.connect();
+  }
+
   private connect() {
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
@@ -93,6 +110,9 @@ class BridgeConnectionManager {
 
       this.ws.onopen = () => {
         this.isConnected = true;
+        this.retryAttempts = 0;
+        this.hasLoggedOffline = false;
+        console.info('%c[Machine Bridge]%c Connected to local bridge on :9876', 'color: #059669; font-weight: bold;', 'color: #065f46;');
         this.notifyStatus();
       };
 
@@ -101,9 +121,26 @@ class BridgeConnectionManager {
         this.activeProfile = null;
         this.notifyStatus();
         this.ws = null;
+
         if (this.subscribers.size > 0) {
           clearTimeout(this.reconnectTimer);
-          this.reconnectTimer = setTimeout(() => this.connect(), 5000);
+          if (this.retryAttempts < this.maxAutoRetries) {
+            this.retryAttempts++;
+            // Exponential backoff: 5s, 15s, 30s
+            const delays = [5000, 15000, 30000];
+            const delay = delays[this.retryAttempts - 1] || 30000;
+            this.reconnectTimer = setTimeout(() => this.connect(), delay);
+          } else {
+            // Stop automatic retry spam after 3 failed attempts
+            if (!this.hasLoggedOffline) {
+              this.hasLoggedOffline = true;
+              console.info(
+                '%c[Machine Bridge]%c Bridge on :9876 is dormant. Automatic background retries paused to keep console quiet. Manual entry is 100% active. (Click "Retry" in the sidebar widget anytime to reconnect)',
+                'color: #003a70; font-weight: bold;',
+                'color: #64748b;'
+              );
+            }
+          }
         }
       };
 
@@ -131,7 +168,7 @@ class BridgeConnectionManager {
       };
     } catch {
       clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = setTimeout(() => this.connect(), 10000);
+      this.reconnectTimer = setTimeout(() => this.connect(), 30000);
     }
   }
 
@@ -233,12 +270,17 @@ export function useMachineBridge({
     return manager.subscribe(subscriber);
   }, [targetForm, autoFillEnabled]);
 
+  const reconnect = useCallback(() => {
+    manager.reconnect();
+  }, [manager]);
+
   return {
     isConnected,
     activeProfile,
     lastReadingTime,
     autoFillEnabled,
     setAutoFillEnabled,
+    reconnect,
   };
 }
 

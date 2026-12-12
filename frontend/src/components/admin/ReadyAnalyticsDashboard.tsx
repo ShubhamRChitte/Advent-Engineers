@@ -10,6 +10,7 @@ import {
 import { TrendingUp, Package, Clock, AlertCircle } from 'lucide-react';
 import axios from '@/utils/axiosConfig';
 import { Skeleton } from '../ui/skeleton';
+import { useIsNarrowViewport } from '../../hooks/useIsNarrowViewport';
 
 interface AnalyticsData {
   total: number;
@@ -22,6 +23,7 @@ interface AnalyticsData {
 export default function ReadyAnalyticsDashboard() {
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [loading, setLoading] = useState(true);
+  const isNarrowViewport = useIsNarrowViewport();
 
   useEffect(() => {
     const fetchAnalytics = async () => {
@@ -111,17 +113,17 @@ export default function ReadyAnalyticsDashboard() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card className="p-6">
+        <Card className="app-ready-chart-card min-w-0 p-6">
           <h3 className="font-semibold mb-4">Stock Distribution</h3>
-          <div className="h-[300px]">
+          <div className="h-[300px] w-full min-w-0">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
                   data={pieData}
                   cx="50%"
                   cy="50%"
-                  innerRadius={60}
-                  outerRadius={100}
+                  innerRadius={isNarrowViewport ? 48 : 60}
+                  outerRadius={isNarrowViewport ? 82 : 100}
                   paddingAngle={5}
                   dataKey="value"
                 >
@@ -133,7 +135,7 @@ export default function ReadyAnalyticsDashboard() {
               </PieChart>
             </ResponsiveContainer>
           </div>
-          <div className="flex justify-center gap-6 mt-4">
+          <div className="flex flex-wrap justify-center gap-x-4 gap-y-2 mt-4">
             {pieData.map(item => (
               <div key={item.name} className="flex items-center gap-2">
                 <div className="w-3 h-3 rounded-full" style={{ backgroundColor: item.color }} />

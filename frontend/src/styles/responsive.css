@@ -709,3 +709,32 @@ textarea {
     min-width: 0;
   }
 }
+
+.app-dashboard-chart-card,
+.app-analytics-chart-card,
+.app-ready-chart-card {
+  min-width: 0;
+}
+
+.app-main-content .recharts-responsive-container,
+.app-main-content .recharts-wrapper {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.app-main-content .recharts-tooltip-wrapper {
+  max-width: calc(100vw - 2rem);
+}
+
+@media screen and (max-width: 639px) {
+  .app-dashboard-chart-card > h3 {
+    font-size: 1rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .app-analytics-chart-card > div:first-child {
+    gap: 0.625rem;
+    margin-bottom: 1rem;
+  }
+}

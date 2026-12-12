@@ -5,6 +5,7 @@ import { Button } from '../ui/button';
 import { Users, Package, ClipboardCheck, TrendingUp, AlertCircle, CheckCircle2, PlusCircle, List, ArrowRight } from 'lucide-react';
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import axios from '../../utils/axiosConfig';
+import { useIsNarrowViewport } from '../../hooks/useIsNarrowViewport';
 
 interface AdminDashboardProps {
   setActiveView?: (view: string) => void;
@@ -21,6 +22,7 @@ const fetcher = (url: string) => axios.get(url).then((res) => res.data);
 
 export function AdminDashboard({ setActiveView }: AdminDashboardProps) {
   const [trendTimeframe, setTrendTimeframe] = useState<'daily' | 'weekly' | 'monthly'>('daily');
+  const isNarrowViewport = useIsNarrowViewport();
   const { data, error, isLoading } = useSWR(
     `/dashboard/stats`,
     fetcher
@@ -60,6 +62,12 @@ export function AdminDashboard({ setActiveView }: AdminDashboardProps) {
   const testerData = data?.testerData || [];
   const trendData = data?.productionTrend?.[trendTimeframe] || [];
   const activities = data?.recentActivity || [];
+  const wipChartHeight = isNarrowViewport
+    ? Math.max(280, Math.min(460, wipData.length * 42 + 48))
+    : 320;
+  const testerChartHeight = isNarrowViewport
+    ? Math.max(280, Math.min(500, testerData.length * 40 + 48))
+    : 320;
 
   return (
     <div className="space-y-6">
@@ -128,17 +136,23 @@ export function AdminDashboard({ setActiveView }: AdminDashboardProps) {
       {/* Charts Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* 1. Active WIP by Stage */}
-        <Card className="p-6">
+        <Card className="app-dashboard-chart-card min-w-0 p-6">
           <h3 className="text-lg font-bold mb-4 text-gray-800">Weekly Active Work-in-Progress (WIP) by Stage</h3>
-          <ResponsiveContainer width="100%" height={320}>
+          <ResponsiveContainer width="100%" height={wipChartHeight}>
             <BarChart
               layout="vertical"
               data={wipData}
-              margin={{ top: 5, right: 30, left: 10, bottom: 5 }}
+              margin={{ top: 5, right: isNarrowViewport ? 8 : 30, left: isNarrowViewport ? 0 : 10, bottom: 5 }}
             >
               <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" horizontal={false} vertical={true} />
               <XAxis type="number" allowDecimals={false} stroke="#94a3b8" />
-              <YAxis dataKey="stage" type="category" width={160} stroke="#94a3b8" fontSize={12} />
+              <YAxis
+                dataKey="stage"
+                type="category"
+                width={isNarrowViewport ? 124 : 160}
+                stroke="#94a3b8"
+                tick={{ fontSize: isNarrowViewport ? 10 : 12 }}
+              />
               <Tooltip
                 cursor={{ fill: '#f8fafc' }}
                 contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
@@ -149,17 +163,23 @@ export function AdminDashboard({ setActiveView }: AdminDashboardProps) {
         </Card>
 
         {/* 2. Tester Performance */}
-        <Card className="p-6">
+        <Card className="app-dashboard-chart-card min-w-0 p-6">
           <h3 className="text-lg font-bold mb-4 text-gray-800">Top Testing Engineer Performance</h3>
-          <ResponsiveContainer width="100%" height={320}>
+          <ResponsiveContainer width="100%" height={testerChartHeight}>
             <BarChart
               layout="vertical"
               data={testerData}
-              margin={{ top: 5, right: 30, left: 10, bottom: 5 }}
+              margin={{ top: 5, right: isNarrowViewport ? 8 : 30, left: isNarrowViewport ? 0 : 10, bottom: 5 }}
             >
               <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" horizontal={false} vertical={true} />
               <XAxis type="number" allowDecimals={false} stroke="#94a3b8" />
-              <YAxis dataKey="tester" type="category" width={120} stroke="#94a3b8" fontSize={12} />
+              <YAxis
+                dataKey="tester"
+                type="category"
+                width={isNarrowViewport ? 108 : 120}
+                stroke="#94a3b8"
+                tick={{ fontSize: isNarrowViewport ? 10 : 12 }}
+              />
               <Tooltip
                 cursor={{ fill: '#f8fafc' }}
                 content={({ active, payload }) => {
@@ -184,7 +204,7 @@ export function AdminDashboard({ setActiveView }: AdminDashboardProps) {
       </div>
 
       {/* 3. Daily Production Output Trend */}
-      <Card className="p-6">
+      <Card className="app-dashboard-chart-card min-w-0 p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
           <div>
             <h3 className="text-lg font-bold text-gray-800">Production Output Trend</h3>
@@ -207,11 +227,17 @@ export function AdminDashboard({ setActiveView }: AdminDashboardProps) {
           </div>
         </div>
 
-        <ResponsiveContainer width="100%" height={320}>
-          <LineChart data={trendData}>
+        <ResponsiveContainer width="100%" height={isNarrowViewport ? 280 : 320}>
+          <LineChart data={trendData} margin={{ left: isNarrowViewport ? -18 : 0, right: 8 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-            <XAxis dataKey="label" stroke="#94a3b8" />
-            <YAxis stroke="#94a3b8" allowDecimals={false} />
+            <XAxis
+              dataKey="label"
+              stroke="#94a3b8"
+              tick={{ fontSize: isNarrowViewport ? 10 : 12 }}
+              minTickGap={isNarrowViewport ? 28 : 16}
+              interval="preserveStartEnd"
+            />
+            <YAxis stroke="#94a3b8" allowDecimals={false} width={isNarrowViewport ? 36 : 60} />
             <Tooltip
               contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
             />
