@@ -1,0 +1,43 @@
+const { test, expect } = require('@playwright/test');
+const { TEST_PASS, api, loginViaUI, attachDiagnostics } = require('./helpers/browserHelpers');
+const { buildPTOrderPayload } = require('../../Backend/tests/helpers/pipelineFactories');
+
+test('PT machine readings respect stage, unit, duplicate protection and autofill, then persist through normal Save', async ({ page, request }) => {
+  const diagnostics = attachDiagnostics(page);
+  await api(request, 'post', '/auth/login', { employeeId: 'ADM001', password: TEST_PASS });
+  const created = await api(request, 'post', '/create-order', buildPTOrderPayload({ quantity: 1, clientName: 'Machine Bridge Regression' }));
+  const order = (await api(request, 'get', '/allorders')).find(item => item.jobId === created.jobId);
+  await api(request, 'put', `/orders/${order._id}/approve`);
+  const unit = (await api(request, 'get', `/orders/${order._id}/transformers`))[0];
+  let machine;
+  await page.routeWebSocket('ws://localhost:9876', socket => { machine = socket; });
+  await loginViaUI(page, 'PTP001');
+  await page.getByRole('button', { name: 'PT Pretesting', exact: true }).click();
+  await page.locator('tr').filter({ hasText: order.jobId }).getByRole('button', { name: 'Start / Continue' }).click();
+  await page.locator('tr').filter({ hasText: unit.uniqueId }).getByRole('button', { name: 'Start Test', exact: true }).click();
+  const inputs = page.locator('#printable-report input[inputmode="decimal"]');
+  await expect(inputs).toHaveCount(8);
+  await inputs.nth(0).fill('0.123');
+  const send = (readingId, targetForm, transformerId, r100 = 0) => machine.send(JSON.stringify({ type: 'MACHINE_READING', readingId, targetForm,
+    mappedFields: { r100, p100: 1, r25: 0.1, p25: 1.2 }, metadata: { transformerId, coreId: 'metering' } }));
+  send('wrong-stage', 'PT_TESTING', unit._id, 9);
+  send('wrong-unit', 'PT_PRETEST', 'another-unit', 9);
+  send('correct', 'PT_PRETEST', unit._id);
+  await expect(inputs.nth(0)).toHaveValue('0');
+  await expect(inputs.nth(3)).toHaveValue('1.2');
+  send('correct', 'PT_PRETEST', unit._id, 9);
+  await page.getByRole('button', { name: 'AUTO ON', exact: true }).click();
+  await expect(page.getByRole('switch').first()).not.toBeChecked();
+  send('disabled', 'PT_PRETEST', unit._id, 9);
+  await expect(inputs.nth(0)).toHaveValue('0');
+  await page.getByRole('button', { name: 'PAUSED', exact: true }).click();
+  await expect(page.getByRole('switch').first()).toBeChecked();
+  for (let index = 4; index < 8; index++) await inputs.nth(index).fill('0.1');
+  const saved = page.waitForResponse(response => response.url().endsWith('/api/pt-pretests/submit') && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Save', exact: true }).first().click();
+  expect((await saved).ok()).toBeTruthy();
+  const persisted = await api(page.request, 'get', `/pt-pretests/${unit._id}`);
+  expect(persisted.data.preTesting.metering.ratioError100).toBe('0');
+  expect(persisted.data.preTesting.metering.phaseError25).toBe('1.2');
+  diagnostics.assertClean();
+});

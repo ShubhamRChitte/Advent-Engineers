@@ -1,3 +1,4 @@
+import { machineRatioIndex } from '@/utils/machineReadings';
 // import { useState } from 'react';
 // import { Card } from '../ui/card';
 // import { Button } from '../ui/button';
@@ -1123,16 +1124,14 @@ export function SecondaryPSReport({
   const handlePSMachineReading = React.useCallback((payload: MachineReadingPayload) => {
     if (readOnly) return;
     const mapped = payload.mappedFields || {};
-    if (Object.keys(mapped).length === 0) return;
+    if (!["turnRatioError","ratioError","resistance","vk","vkVal","iexVk","iex11Vk"].some(field => mapped[field] !== undefined)) return;
 
     setPsData(prev => {
       const updated = [...prev];
       if (updated.length === 0) return prev;
 
-      let ratioIdx = 0;
-      if (payload.metadata?.ratioIdx !== undefined) {
-        ratioIdx = Math.min(Number(payload.metadata.ratioIdx), updated.length - 1);
-      }
+      const ratioIdx = machineRatioIndex(updated, payload);
+      if (ratioIdx < 0) return prev;
 
       const row = { ...updated[ratioIdx] };
 
@@ -1150,7 +1149,7 @@ export function SecondaryPSReport({
     });
 
     playCaptureChime('success');
-    toast.success(`PS core readings auto-filled from ${payload.profileName || 'Machine'}`);
+    toast.success(`PS core readings received from ${payload.profileName || 'Machine'}`);
   }, [readOnly]);
 
   const bridgeTarget = stage === 'primary' ? 'PRIMARY_TESTING' : stage === 'final' ? 'FINAL_TESTING' : 'SECONDARY_TESTING';
@@ -1163,6 +1162,7 @@ export function SecondaryPSReport({
     setAutoFillEnabled: setMachineAutoFill,
   } = useMachineBridge({
     targetForm: bridgeTarget as any,
+    context: { transformerId: [transformer.uniqueId, (transformer as any)._id].filter(Boolean), coreId: selectedCoreId || coreId, coreType: 'ps' },
     onReadingReceived: handlePSMachineReading,
   });
 

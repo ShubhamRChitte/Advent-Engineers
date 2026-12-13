@@ -1464,6 +1464,8 @@ export function CoreTestingForm({
 
   // --- Machine Link Studio Integration ---
   const [focusedRowIndex, setFocusedRowIndex] = useState<number | null>(null);
+  const focusedMachineRow = useRef(focusedRowIndex);
+  focusedMachineRow.current = focusedRowIndex;
   const [highlightedRowIndex, setHighlightedRowIndex] = useState<number | null>(null);
 
   const handleMachineReading = useCallback((payload: MachineReadingPayload) => {
@@ -1475,7 +1477,7 @@ export function CoreTestingForm({
     let targetIndex: number = -1;
 
     // Check if machine payload specifies an explicit core ID (e.g. from barcode or machine output)
-    const explicitCoreId = payload.mappedFields?.['internalCoreNo'] || payload.mappedFields?.['coreId'] || payload.metadata?.['coreId'];
+    const explicitCoreId = payload.mappedFields?.['internalCoreNo'] || payload.mappedFields?.['coreId'] || payload.mappedFields?.['coreVendorNo'] || payload.metadata?.['coreId'];
     if (explicitCoreId) {
       const cleanTarget = String(explicitCoreId).trim().toLowerCase();
       const matchIdx = currentRows.findIndex(r =>
@@ -1488,24 +1490,20 @@ export function CoreTestingForm({
           targetIndex = matchIdx;
         }
       }
+      if (targetIndex === -1) return; // Never redirect an identified core into another row.
     }
 
     // If no explicit core match, check focused row
-    if (targetIndex === -1 && focusedRowIndex !== null && focusedRowIndex >= 0 && focusedRowIndex < currentRows.length) {
-      const focusedRow = currentRows[focusedRowIndex];
+    if (targetIndex === -1 && focusedMachineRow.current !== null && focusedMachineRow.current >= 0 && focusedMachineRow.current < currentRows.length) {
+      const focusedRow = currentRows[focusedMachineRow.current];
       if (focusedRow && !isRowLocked(focusedRow)) {
-        targetIndex = focusedRowIndex;
+        targetIndex = focusedMachineRow.current;
       }
     }
 
     // If focused row is locked or none focused, find first unlocked row that is not completed
     if (targetIndex === -1) {
       targetIndex = currentRows.findIndex(r => !isRowLocked(r) && (!r.remark || (r.remark !== 'P' && r.remark !== 'F' && r.remark !== 'PRE_TESTED')));
-    }
-
-    // Fallback to first unlocked row if any
-    if (targetIndex === -1) {
-      targetIndex = currentRows.findIndex(r => !isRowLocked(r));
     }
 
     if (targetIndex === -1) {
@@ -1548,7 +1546,8 @@ export function CoreTestingForm({
 
       // 3. For single-column tests (PS Core, Protection) or first column fallback:
       if ((columns.length === 1 || idx === 0) && singleVal !== undefined) {
-        if (!newDynValues[col.id]) {
+        const hasExplicitPoint = mapped[col.id] !== undefined || mapped[valKey] !== undefined || mapped[col.bsatValue] !== undefined;
+        if (!hasExplicitPoint && (columns.length === 1 || !newDynValues[col.id])) {
           newDynValues[col.id] = String(singleVal);
         }
       }
@@ -1575,6 +1574,8 @@ export function CoreTestingForm({
     targetRow.remark = calculateRemark(targetRow);
 
     updatedRows[targetIndex] = targetRow;
+    focusedMachineRow.current = targetIndex;
+    setFocusedRowIndex(targetIndex);
     setRows(updatedRows);
     activeRowsRef.current = updatedRows;
 
@@ -1597,14 +1598,15 @@ export function CoreTestingForm({
       setHighlightedRowIndex((curr) => (curr === targetIndex ? null : curr));
     }, 1800);
 
-    // Advance focus to next available row
-    if (targetIndex + 1 < updatedRows.length) {
+    // Keep partial multi-point measurements on their current core.
+    if (columns.every(col => newDynValues[col.id] !== undefined && newDynValues[col.id] !== '') && targetIndex + 1 < updatedRows.length) {
       const nextRow = updatedRows[targetIndex + 1];
       if (nextRow && !isRowLocked(nextRow)) {
+        focusedMachineRow.current = targetIndex + 1;
         setFocusedRowIndex(targetIndex + 1);
       }
     }
-  }, [isReadOnly, isProtectionCore, isPSCore, protectionBColumns, psBColumns, bsatColumns, isPreTest, batchData, focusedRowIndex, rows]);
+  }, [isReadOnly, isProtectionCore, isPSCore, protectionBColumns, psBColumns, bsatColumns, isPreTest, batchData, rows]);
 
   const {
     isConnected: isMachineConnected,
@@ -1614,6 +1616,7 @@ export function CoreTestingForm({
     setAutoFillEnabled: setMachineAutoFill,
   } = useMachineBridge({
     targetForm: 'CORE_TESTING',
+    context: { coreType },
     onReadingReceived: handleMachineReading,
   });
 

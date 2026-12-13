@@ -1,15 +1,18 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { matchesMachineContext, normalizeMachineFields, MachineContext } from './machineReadings';
 
 export type TargetFormType =
   | 'CORE_TESTING'
   | 'SECONDARY_TESTING'
   | 'PRIMARY_TESTING'
   | 'FINAL_TESTING'
+  | 'PT_PRETEST'
   | 'PT_TESTING'
   | 'ALL';
 
 export interface MachineReadingPayload {
   type: 'MACHINE_READING';
+  readingId?: string;
   source?: string;
   profileId?: string;
   profileName?: string;
@@ -24,6 +27,7 @@ interface UseMachineBridgeOptions {
   targetForm: TargetFormType;
   onReadingReceived?: (reading: MachineReadingPayload) => void;
   wsUrl?: string;
+  context?: MachineContext;
 }
 
 interface Subscriber {
@@ -37,7 +41,7 @@ interface Subscriber {
 }
 
 const STORAGE_KEY = 'advent_machine_bridge_autofill';
-const DEFAULT_WS_URL = 'ws://localhost:9876';
+const DEFAULT_WS_URL = import.meta.env.VITE_MACHINE_BRIDGE_URL || 'ws://localhost:9876';
 
 /**
  * Shared Singleton WebSocket Connection Manager.
@@ -55,7 +59,7 @@ class BridgeConnectionManager {
   private wsUrl: string = DEFAULT_WS_URL;
   private retryAttempts: number = 0;
   private readonly maxAutoRetries: number = 3;
-  private hasLoggedOffline: boolean = false;
+  private seenReadings = new Set<string>();
 
   static getInstance(): BridgeConnectionManager {
     if (!BridgeConnectionManager.instance) {
@@ -86,10 +90,16 @@ class BridgeConnectionManager {
     };
   }
 
+  public configure(url: string) {
+    if (this.wsUrl !== url) { this.wsUrl = url; this.reconnect(); }
+  }
+
   public reconnect() {
     clearTimeout(this.reconnectTimer);
     this.retryAttempts = 0;
-    this.hasLoggedOffline = false;
+    this.isConnected = false;
+    this.activeProfile = null;
+    this.notifyStatus();
     if (this.ws) {
       try {
         this.ws.close();
@@ -106,17 +116,19 @@ class BridgeConnectionManager {
     }
 
     try {
-      this.ws = new WebSocket(this.wsUrl);
+      const socket = new WebSocket(this.wsUrl);
+      this.ws = socket;
 
-      this.ws.onopen = () => {
+      socket.onopen = () => {
+        if (this.ws !== socket) return;
         this.isConnected = true;
         this.retryAttempts = 0;
-        this.hasLoggedOffline = false;
         console.info('%c[Machine Bridge]%c Connected to local bridge on :9876', 'color: #059669; font-weight: bold;', 'color: #065f46;');
         this.notifyStatus();
       };
 
-      this.ws.onclose = () => {
+      socket.onclose = () => {
+        if (this.ws !== socket) return;
         this.isConnected = false;
         this.activeProfile = null;
         this.notifyStatus();
@@ -124,36 +136,23 @@ class BridgeConnectionManager {
 
         if (this.subscribers.size > 0) {
           clearTimeout(this.reconnectTimer);
-          if (this.retryAttempts < this.maxAutoRetries) {
-            this.retryAttempts++;
-            // Exponential backoff: 5s, 15s, 30s
-            const delays = [5000, 15000, 30000];
-            const delay = delays[this.retryAttempts - 1] || 30000;
-            this.reconnectTimer = setTimeout(() => this.connect(), delay);
-          } else {
-            // Stop automatic retry spam after 3 failed attempts
-            if (!this.hasLoggedOffline) {
-              this.hasLoggedOffline = true;
-              console.info(
-                '%c[Machine Bridge]%c Bridge on :9876 is dormant. Automatic background retries paused to keep console quiet. Manual entry is 100% active. (Click "Retry" in the sidebar widget anytime to reconnect)',
-                'color: #003a70; font-weight: bold;',
-                'color: #64748b;'
-              );
-            }
-          }
+          this.retryAttempts = Math.min(this.retryAttempts + 1, this.maxAutoRetries);
+          this.reconnectTimer = setTimeout(() => this.connect(), [5000, 15000, 30000][this.retryAttempts - 1]);
         }
       };
 
-      this.ws.onerror = () => {
+      socket.onerror = () => {
+        if (this.ws !== socket) return;
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
           try { this.ws.close(); } catch {}
         }
       };
 
-      this.ws.onmessage = (event) => {
+      socket.onmessage = (event) => {
+        if (this.ws !== socket) return;
         try {
           const data = JSON.parse(event.data);
-          if (data && data.type === 'MACHINE_READING') {
+          if (data && data.type === 'MACHINE_READING' && data.mappedFields && !Array.isArray(data.mappedFields)) {
             const reading = data as MachineReadingPayload;
             if (reading.profileName) {
               this.activeProfile = reading.profileName;
@@ -192,17 +191,15 @@ class BridgeConnectionManager {
   }
 
   private notifyReading(reading: MachineReadingPayload) {
-    const secStages = ['SECONDARY_TESTING', 'PRIMARY_TESTING', 'FINAL_TESTING'];
-    this.subscribers.forEach((sub) => {
-      const isMatch =
-        sub.targetForm === 'ALL' ||
-        reading.targetForm === 'ALL' ||
-        reading.targetForm === sub.targetForm ||
-        (secStages.includes(sub.targetForm) && secStages.includes(reading.targetForm));
-
-      if (isMatch && sub.onReading) {
-        sub.onReading(reading);
-      }
+    if (reading.metadata?.complete === false) return;
+    if (reading.readingId) {
+      if (this.seenReadings.has(reading.readingId)) return;
+      this.seenReadings.add(reading.readingId);
+      if (this.seenReadings.size > 1000) this.seenReadings.delete(this.seenReadings.values().next().value!);
+    }
+    const normalized = { ...reading, mappedFields: normalizeMachineFields(reading.mappedFields) };
+    this.subscribers.forEach(sub => {
+      if (sub.targetForm === 'ALL' || reading.targetForm === sub.targetForm) sub.onReading?.(normalized);
     });
   }
 
@@ -224,6 +221,8 @@ class BridgeConnectionManager {
 export function useMachineBridge({
   targetForm,
   onReadingReceived,
+  wsUrl,
+  context,
 }: UseMachineBridgeOptions) {
   const manager = BridgeConnectionManager.getInstance();
   const initial = manager.getStatus();
@@ -242,21 +241,27 @@ export function useMachineBridge({
 
   const onReadingRef = useRef(onReadingReceived);
   onReadingRef.current = onReadingReceived;
+  const contextRef = useRef(context);
+  contextRef.current = context;
+  const enabledRef = useRef(autoFillEnabled);
+  enabledRef.current = autoFillEnabled;
 
   const setAutoFillEnabled = useCallback((enabled: boolean) => {
     setAutoFillEnabledState(enabled);
     try {
       localStorage.setItem(STORAGE_KEY, String(enabled));
+      window.dispatchEvent(new Event('advent:machine-autofill'));
     } catch {
       // ignore storage errors
     }
   }, []);
 
   useEffect(() => {
+    if (wsUrl) manager.configure(wsUrl);
     const subscriber: Subscriber = {
       targetForm,
       onReading: (reading) => {
-        if (autoFillEnabled && onReadingRef.current) {
+        if (enabledRef.current && matchesMachineContext(reading, contextRef.current) && onReadingRef.current) {
           onReadingRef.current(reading);
         }
       },
@@ -268,7 +273,14 @@ export function useMachineBridge({
     };
 
     return manager.subscribe(subscriber);
-  }, [targetForm, autoFillEnabled]);
+  }, [targetForm, wsUrl]);
+
+  useEffect(() => {
+    const sync = () => setAutoFillEnabledState(localStorage.getItem(STORAGE_KEY) !== 'false');
+    window.addEventListener('advent:machine-autofill', sync);
+    window.addEventListener('storage', sync);
+    return () => { window.removeEventListener('advent:machine-autofill', sync); window.removeEventListener('storage', sync); };
+  }, []);
 
   const reconnect = useCallback(() => {
     manager.reconnect();

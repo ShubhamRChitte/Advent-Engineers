@@ -90,7 +90,7 @@ export function MachineBridgeSidebarWidget() {
           </p>
           <p className="text-slate-600 mt-0.5">
             {isConnected
-              ? 'Transformer testing machines (RS-232, USB, Modbus TCP, Socket) stream directly into test forms.'
+              ? 'Compatible serial, CSV/TXT exports, and ASCII TCP streams send readings into test forms.'
               : 'Launch "Advent Machine Link Studio" on this PC to enable automated machine reading capture. Manual keyboard entry is fully available.'}
           </p>
           {lastReadingTime && (

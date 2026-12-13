@@ -1,3 +1,5 @@
+import { useMachineBridge } from '@/utils/useMachineBridge';
+import { MachineBridgeStatus } from '../common/MachineBridgeStatus';
 import { useState, useEffect, useRef } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import { Button } from '../ui/button';
@@ -88,6 +90,25 @@ export function FinalTestReport({
 
   // O.V.I.T. Test
   const [ovitTest, setOvitTest] = useState('');
+
+  const machineBridge = useMachineBridge({
+    targetForm: 'FINAL_TESTING',
+    context: { transformerId: [transformer.uniqueId, (transformer as any)._id].filter(Boolean) },
+    onReadingReceived: reading => {
+      if (readOnly) return;
+      const fields = reading.mappedFields;
+      for (const [field, setter] of Object.entries({ polarityResult: setPolarityResult, hvSecondaryWinding: setHvSecondaryWinding,
+        hvPrimaryWinding: setHvPrimaryWinding, hvBetweenCore: setHvBetweenCore, ovitTest: setOvitTest })) {
+        const value = String(fields[field] ?? '');
+        if (/^(pass|ok|p)$/i.test(value)) setter('Pass');
+        else if (/^(fail|not ok|f)$/i.test(value)) setter('Fail');
+      }
+      for (const [field, setter] of Object.entries({ meggarPrimaryToSecondary: setMeggarPrimaryToSecondary,
+        meggarPrimaryToEarth: setMeggarPrimaryToEarth, meggarSecondaryToEarth: setMeggarSecondaryToEarth, meggarCoreToCore: setMeggarCoreToCore })) {
+        if (fields[field] !== undefined && Number.isFinite(Number(fields[field]))) setter(String(fields[field]));
+      }
+    },
+  });
 
   // Effect to load existing data if available (for Admin View or Re-editing)
   useEffect(() => {
@@ -248,6 +269,7 @@ export function FinalTestReport({
   return (
     <>
       <div className="space-y-6">
+        {!readOnly && <div className="no-print"><MachineBridgeStatus {...machineBridge} onToggleAutoFill={machineBridge.setAutoFillEnabled} /></div>}
 
         <div className="w-full overflow-x-auto bg-gray-50 py-4 flex justify-start md:justify-center no-print-scroll print:block print:w-auto print:overflow-visible print:bg-white print:p-0">
           <style>{secondaryReportPrintStyles}</style>

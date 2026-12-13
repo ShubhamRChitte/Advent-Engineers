@@ -1,3 +1,4 @@
+import { machineRatioIndex, applyMeteringReading } from '@/utils/machineReadings';
 import axios from "axios";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useReactToPrint } from 'react-to-print';
@@ -456,52 +457,24 @@ export function SecondaryMeteringReport({
       const updated = [...prev];
       if (updated.length === 0) return prev;
 
-      let ratioIdx = 0;
-      if (payload.metadata?.ratioIdx !== undefined) {
-        ratioIdx = Math.min(Number(payload.metadata.ratioIdx), updated.length - 1);
-      }
-
+      const ratioIdx = machineRatioIndex(updated, payload);
+      if (ratioIdx < 0) return prev;
       const ratioBlock = { ...updated[ratioIdx] };
-      const updatedRows = [...(ratioBlock.rows || [])];
-      if (updatedRows.length === 0) return prev;
-
-      let targetRowIdx = 0;
-      if (payload.metadata?.rowIndex !== undefined) {
-        targetRowIdx = Math.min(Number(payload.metadata.rowIndex), updatedRows.length - 1);
-      } else {
-        const firstUnfilled = updatedRows.findIndex(r => !r.r100 || !r.p100 || !r.r25 || !r.p25);
-        if (firstUnfilled !== -1) targetRowIdx = firstUnfilled;
-      }
-
-      const row = { ...updatedRows[targetRowIdx] };
-
-      if (mapped.r100 !== undefined) row.r100 = String(mapped.r100);
-      else if (mapped.ratioError !== undefined) row.r100 = String(mapped.ratioError);
-
-      if (mapped.p100 !== undefined) row.p100 = String(mapped.p100);
-      else if (mapped.phaseError !== undefined) row.p100 = String(mapped.phaseError);
-
-      if (mapped.r25 !== undefined) row.r25 = String(mapped.r25);
-      if (mapped.p25 !== undefined) row.p25 = String(mapped.p25);
-
-      const v100 = validateMeteringUI(accuracyClass, row.current, row.r100, row.p100, dbLimits);
-      row.r100_r_pass = v100.rPass;
-      row.r100_p_pass = v100.pPass;
-      row.r100_reason = v100.reason;
-
-      const v25 = validateMeteringUI(accuracyClass, row.current, row.r25, row.p25, dbLimits);
-      row.r25_r_pass = v25.rPass;
-      row.r25_p_pass = v25.pPass;
-      row.r25_reason = v25.reason;
-
-      updatedRows[targetRowIdx] = row;
-      ratioBlock.rows = updatedRows;
+      const original = ratioBlock.rows || [];
+      const patched = applyMeteringReading(original, payload);
+      if (patched.every((row, index) => row === original[index])) return prev;
+      ratioBlock.rows = patched.map(row => {
+        const v100 = validateMeteringUI(accuracyClass, row.current, row.r100, row.p100, dbLimits);
+        const v25 = validateMeteringUI(accuracyClass, row.current, row.r25, row.p25, dbLimits);
+        return { ...row, r100_r_pass: v100.rPass, r100_p_pass: v100.pPass, r100_reason: v100.reason,
+          r25_r_pass: v25.rPass, r25_p_pass: v25.pPass, r25_reason: v25.reason };
+      });
       updated[ratioIdx] = ratioBlock;
       return updated;
     });
 
     playCaptureChime('success');
-    toast.success(`Secondary test readings auto-filled from ${payload.profileName || 'Machine'}`);
+    toast.success(`Metering reading received from ${payload.profileName || 'Machine'}`);
   }, [readOnly, accuracyClass, dbLimits]);
 
   const {
@@ -511,7 +484,8 @@ export function SecondaryMeteringReport({
     autoFillEnabled: machineAutoFill,
     setAutoFillEnabled: setMachineAutoFill,
   } = useMachineBridge({
-    targetForm: 'SECONDARY_TESTING',
+    targetForm: stage === 'primary' ? 'PRIMARY_TESTING' : stage === 'final' ? 'FINAL_TESTING' : 'SECONDARY_TESTING',
+    context: { transformerId: [transformer.uniqueId, (transformer as any)._id].filter(Boolean), coreId: selectedCoreId || coreId, coreType: 'metering' },
     onReadingReceived: handleSecondaryMachineReading,
   });
 

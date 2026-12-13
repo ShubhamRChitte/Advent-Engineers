@@ -6,10 +6,11 @@
     "client": "cd \"frontend\" && npm run dev",
     "server": "cd backend && npm run dev",
     "dev": "concurrently \"npm run server\" \"npm run client\"",
-  "test:backend": "cd Backend && npm test",
-  "test:e2e": "playwright test",
-  "test:all": "npm run test:backend && npm run test:e2e",
-  "report:e2e": "playwright show-report"
+    "test:backend": "cd Backend && npm test",
+    "test:e2e": "playwright test",
+    "test:all": "npm run test:bridge && npm run test:backend && npm run test:e2e",
+    "report:e2e": "playwright show-report",
+    "test:bridge": "cd machine-bridge && npm test"
   },
   "keywords": [],
   "author": "",

@@ -1,3 +1,4 @@
+import { machineRatioIndex } from '@/utils/machineReadings';
 import axios from '@/utils/axiosConfig';
 import React, { useState, useEffect, useRef } from 'react';
 import { useReactToPrint } from 'react-to-print';
@@ -689,16 +690,14 @@ export function SecondaryProtectionReport({
   const handleProtectionMachineReading = React.useCallback((payload: MachineReadingPayload) => {
     if (readOnly) return;
     const mapped = payload.mappedFields || {};
-    if (Object.keys(mapped).length === 0) return;
+    if (!["ratioError100","ratioError","phaseError","phaseError100pct","resistance","alf","secondaryLimitingVoltage","excitationCurrent","compositeError"].some(field => mapped[field] !== undefined)) return;
 
     setTestResults(prev => {
       const updated = [...prev];
       if (updated.length === 0) return prev;
 
-      let ratioIdx = 0;
-      if (payload.metadata?.ratioIdx !== undefined) {
-        ratioIdx = Math.min(Number(payload.metadata.ratioIdx), updated.length - 1);
-      }
+      const ratioIdx = machineRatioIndex(updated, payload);
+      if (ratioIdx < 0) return prev;
 
       const row = { ...updated[ratioIdx] };
 
@@ -706,6 +705,7 @@ export function SecondaryProtectionReport({
       else if (mapped.ratioError !== undefined) row.ratioError100 = String(mapped.ratioError);
 
       if (mapped.phaseError !== undefined) row.phaseError = String(mapped.phaseError);
+      else if (mapped.phaseError100pct !== undefined) row.phaseError = String(mapped.phaseError100pct);
       if (mapped.resistance !== undefined) row.resistance = String(mapped.resistance);
       if (mapped.alf !== undefined) row.alf = String(mapped.alf);
       if (mapped.secondaryLimitingVoltage !== undefined) row.secondaryLimitingVoltage = String(mapped.secondaryLimitingVoltage);
@@ -743,7 +743,7 @@ export function SecondaryProtectionReport({
     });
 
     playCaptureChime('success');
-    toast.success(`Protection readings auto-filled from ${payload.profileName || 'Machine'}`);
+    toast.success(`Protection readings received from ${payload.profileName || 'Machine'}`);
   }, [readOnly, protectionClass, dbLimits, propOrder, transformer]);
 
   const bridgeTarget = stage === 'primary' ? 'PRIMARY_TESTING' : stage === 'final' ? 'FINAL_TESTING' : 'SECONDARY_TESTING';
@@ -756,6 +756,7 @@ export function SecondaryProtectionReport({
     setAutoFillEnabled: setMachineAutoFill,
   } = useMachineBridge({
     targetForm: bridgeTarget as any,
+    context: { transformerId: [transformer.uniqueId, (transformer as any)._id].filter(Boolean), coreId: selectedCoreId || coreId, coreType: 'protection' },
     onReadingReceived: handleProtectionMachineReading,
   });
 

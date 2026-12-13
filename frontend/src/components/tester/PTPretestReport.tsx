@@ -1,3 +1,6 @@
+import { useMachineBridge } from '@/utils/useMachineBridge';
+import { applyPTReading } from '@/utils/machineReadings';
+import { MachineBridgeStatus } from '../common/MachineBridgeStatus';
 import { useState, useEffect, useRef } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import axios from '@/utils/axiosConfig';
@@ -374,6 +377,18 @@ export function PTPretestReport({ order, transformer, onBack, user, noTimer = fa
     });
   };
 
+  const machineBridge = useMachineBridge({
+    targetForm: 'PT_PRETEST',
+    context: { transformerId: [activeTabId || '', transformersData.find(item => item._id === activeTabId)?.uniqueId].filter(Boolean) },
+    onReadingReceived: reading => {
+      if (isReadOnly || !activeTabId) return;
+      setReportsData(previous => {
+        const updated = applyPTReading(previous[activeTabId], reading, true);
+        return updated === previous[activeTabId] ? previous : { ...previous, [activeTabId]: updated };
+      });
+    },
+  });
+
   const handleSubmit = async () => {
     setSaving(true);
     try {
@@ -690,6 +705,7 @@ export function PTPretestReport({ order, transformer, onBack, user, noTimer = fa
   return (
     <>
     <div className="max-w-4xl mx-auto space-y-6">
+      {!isReadOnly && <div className="no-print"><MachineBridgeStatus {...machineBridge} onToggleAutoFill={machineBridge.setAutoFillEnabled} /></div>}
         {!noTimer && !isReadOnly && (
           <div className="no-print">
             <PTTimerBadge 
