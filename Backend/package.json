@@ -5,7 +5,7 @@
   "scripts": {
     "start": "node index.js",
     "start-desktop": "electron .",
-    "build-exe": "node scripts/prepareDesktop.cjs && electron-builder --win",
+    "build-exe": "node build-tools/prepareDesktop.cjs && electron-builder --win",
     "dev": "nodemon index.js",
     "test": "node tests/helpers/runVitestWithReport.js",
     "test:watch": "vitest"

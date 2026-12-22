@@ -6,6 +6,8 @@ const backendDir = path.resolve(__dirname, '..');
 const frontendDir = path.resolve(backendDir, '../frontend');
 const result = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build'], {
   cwd: frontendDir,
+  // Desktop must use its bundled backend, not a developer's web API override.
+  env: { ...process.env, VITE_API_URL: '' },
   stdio: 'inherit',
   shell: process.platform === 'win32',
 });

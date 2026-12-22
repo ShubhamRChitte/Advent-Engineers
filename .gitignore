@@ -36,3 +36,4 @@ yarn-error.log*
 /.agents/
 .DS_Store
 Thumbs.db
+/Backend/scripts/
