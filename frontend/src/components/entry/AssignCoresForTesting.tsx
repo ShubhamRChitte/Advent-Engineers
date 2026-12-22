@@ -126,7 +126,7 @@ export function AssignCoresForTesting() {
           </div>
 
           <div className="mt-6 pt-6 border-t">
-            <Button onClick={handleAssign} className="bg-red-600 hover:bg-red-700">
+            <Button onClick={handleAssign} className="bg-[#003a70] hover:bg-[#002a50]">
               Assign Cores for Testing
             </Button>
           </div>

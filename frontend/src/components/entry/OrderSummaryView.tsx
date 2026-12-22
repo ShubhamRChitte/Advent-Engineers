@@ -29,9 +29,12 @@ interface OrderSummaryViewProps {
   testAssignments: TestAssignment[];
   allVendors: any[];
   onSaveOrder: () => void;
+  isSaving?: boolean;
+  onBack?: () => void;
+  onEditDetails?: () => void;
 }
 
-export function OrderSummaryView({ orderData, testAssignments, onSaveOrder }: OrderSummaryViewProps) {
+export function OrderSummaryView({ orderData, testAssignments, onSaveOrder, isSaving = false, onBack, onEditDetails }: OrderSummaryViewProps) {
   // Safe Access for Entry Operator (flat) vs Admin (nested)
   const quantity = orderData.quantity
     ? (typeof orderData.quantity === 'string' ? parseInt(orderData.quantity) : orderData.quantity)
@@ -44,6 +47,7 @@ export function OrderSummaryView({ orderData, testAssignments, onSaveOrder }: Or
   const phase = orderData.phase || orderData.transformer?.phase || 'N/A';
   const serialNumber = orderData.serialNumber || orderData.transformer?.serialNumber || 'N/A';
   const numberOfCores = orderData.numberOfCores || 1;
+  const stageCount = transformerType === 'PT' ? 2 : 4;
 
   const getTestColor = (testType: string) => {
     if (testType.includes('Core')) return 'bg-blue-100 text-blue-700 border-blue-300';
@@ -62,7 +66,8 @@ export function OrderSummaryView({ orderData, testAssignments, onSaveOrder }: Or
           <p className="text-gray-500 mt-1">Review all details before saving the order</p>
         </div>
         <div className="flex gap-2">
-          {/* Buttons removed as requested */}
+          {onEditDetails && <Button variant="outline" onClick={onEditDetails} disabled={isSaving}>Edit details</Button>}
+          {onBack && <Button variant="outline" onClick={onBack} disabled={isSaving}>Back to assignments</Button>}
         </div>
       </div>
 
@@ -75,7 +80,7 @@ export function OrderSummaryView({ orderData, testAssignments, onSaveOrder }: Or
           <div>
             <h3 className="text-green-900">All Tests Successfully Assigned!</h3>
             <p className="text-green-700 mt-1">
-              All {quantity} transformers have been assigned to workers for all 4 testing phases
+              All {quantity} transformers have been assigned to workers for all {stageCount} testing phases
             </p>
           </div>
         </div>
@@ -276,7 +281,7 @@ export function OrderSummaryView({ orderData, testAssignments, onSaveOrder }: Or
 
               <div className="bg-green-50 p-4 rounded-lg">
                 <p className="text-sm text-gray-600 mb-1">Tests Assigned</p>
-                <p className="text-2xl font-bold text-green-600">{testAssignments.length}/4</p>
+                <p className="text-2xl font-bold text-green-600">{testAssignments.length}/{stageCount}</p>
               </div>
 
               <div className="bg-purple-50 p-4 rounded-lg">
@@ -296,9 +301,10 @@ export function OrderSummaryView({ orderData, testAssignments, onSaveOrder }: Or
               <Button
                 className="w-full bg-blue-600 hover:bg-blue-700 h-12"
                 onClick={onSaveOrder}
+                disabled={isSaving}
               >
                 <CheckCircle2 className="w-5 h-5 mr-2" />
-                Save Order
+                {isSaving ? 'Saving...' : 'Save Order'}
               </Button>
 
               <p className="text-xs text-gray-500 text-center">

@@ -1,3 +1,4 @@
+import { useRouteState } from '../../utils/useRouteState';
 /* Updated to use Real API */
 import { useState, useEffect } from 'react';
 import axios from '@/utils/axiosConfig';
@@ -6,7 +7,7 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from '../ui/dialog';
-import { UserPlus, Edit, Trash2, Building2 } from 'lucide-react';
+import { UserPlus, Trash2, Building2 } from 'lucide-react';
 import { Badge } from '../ui/badge';
 import { toast } from 'sonner';
 
@@ -18,11 +19,18 @@ interface Vendor {
   status: 'active' | 'inactive';
 }
 
-export function VendorManagement() {
+export function VendorManagement({ registrationOnly = false, onRegistered }: { registrationOnly?: boolean; onRegistered?: (vendor: Vendor) => void } = {}) {
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [search, setSearch] = useRouteState("vendor-search", "", {replace:true});
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [loadError, setLoadError] = useState(false);
+  const filteredVendors = vendors.filter(v => [v.vendor_name, v.vendor_no, v.vendor_code].some(value => String(value || '').toLowerCase().includes(search.toLowerCase())));
 
   const fetchVendors = async () => {
+    setIsLoading(true);
+    setLoadError(false);
     try {
       const res = await axios.get(`/core-vendors`, { withCredentials: true });
       if (res.data.success) {
@@ -30,14 +38,14 @@ export function VendorManagement() {
       }
     } catch (error) {
       console.error("Error fetching vendors:", error);
-      toast.error("Failed to load vendors");
+      setLoadError(true);
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchVendors();
+    if (!registrationOnly) fetchVendors();
   }, []);
 
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
@@ -48,28 +56,35 @@ export function VendorManagement() {
   });
 
   const handleAddVendor = async () => {
-    if (!newVendor.vendor_name || !newVendor.vendor_no) {
-      toast.error('Please fill in Vendor Name and Vendor No');
+    if (saving) return;
+    setFormError('');
+    if (!newVendor.vendor_name.trim() || !Number.isInteger(Number(newVendor.vendor_no)) || Number(newVendor.vendor_no) <= 0) {
+      setFormError('Enter a vendor name and a positive whole vendor number.');
       return;
     }
 
+    setSaving(true);
     try {
       const payload = {
         ...newVendor,
+        vendor_name: newVendor.vendor_name.trim(),
         vendor_no: parseInt(newVendor.vendor_no)
       };
-      await axios.post(`/core-vendors`, payload, { withCredentials: true });
+      const response = await axios.post(`/core-vendors`, payload, { withCredentials: true });
+      onRegistered?.(response.data.data);
       toast.success('Vendor registered successfully!');
       setNewVendor({ vendor_name: '', vendor_no: '', vendor_code: '' });
       setIsAddDialogOpen(false);
       fetchVendors(); // Refresh list
-    } catch (error) {
-      console.error("Error adding vendor:", error);
-      toast.error('Failed to add vendor');
+    } catch (error: any) {
+      setFormError(error.response?.data?.error?.includes('E11000') ? 'This vendor number is already registered.' : error.response?.data?.error || 'Failed to register vendor. Please retry.');
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleDeleteVendor = async (id: string) => {
+    if (!window.confirm('Delete this vendor?')) return;
     try {
       await axios.delete(`/core-vendors/${id}`, { withCredentials: true });
       setVendors(vendors.filter(v => v._id !== id));
@@ -80,22 +95,7 @@ export function VendorManagement() {
     }
   };
 
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2>Core Vendor Management</h2>
-          <p className="text-gray-500 mt-1">Register and manage core suppliers</p>
-        </div>
-        <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
-          <DialogTrigger asChild>
-            <Button className="bg-red-600 hover:bg-red-700">
-              <UserPlus className="w-4 h-4 mr-2" />
-              Register Vendor
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
+  const registrationForm = <>            <DialogHeader>
               <DialogTitle>Register New Vendor</DialogTitle>
               <DialogDescription>
                 Add a new core supplier to the system.
@@ -136,10 +136,30 @@ export function VendorManagement() {
               <div className="hidden">
                 {/* Omitting address for now as requested by UI simplicity for core vendors */}
               </div>
-              <Button onClick={handleAddVendor} className="w-full bg-red-600 hover:bg-red-700">
-                Register Vendor
+              {formError && <p role="alert" className="text-sm text-red-700">{formError}</p>}
+              <Button onClick={handleAddVendor} disabled={saving} className="w-full bg-[#003a70] hover:bg-[#002a50]">
+                {saving ? "Registering..." : "Register Vendor"}
               </Button>
             </div>
+</>;
+  if (registrationOnly) return registrationForm;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2>Core Vendor Management</h2>
+          <p className="text-gray-500 mt-1">Register and manage core suppliers</p>
+        </div>
+        <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
+          <DialogTrigger asChild>
+            <Button className="bg-[#003a70] hover:bg-[#002a50]">
+              <UserPlus className="w-4 h-4 mr-2" />
+              Register Vendor
+            </Button>
+          </DialogTrigger>
+          <DialogContent>
+            {registrationForm}
           </DialogContent>
         </Dialog>
       </div>
@@ -156,6 +176,8 @@ export function VendorManagement() {
         </Card>
       </div>
 
+      <Input aria-label="Search vendors" placeholder="Search vendor name, number or code" value={search} onChange={e => setSearch(e.target.value)} />
+      {loadError && <div role="alert">Unable to load vendors. <Button variant="outline" onClick={fetchVendors}>Retry</Button></div>}
       {/* Vendors Table */}
       <Card className="p-6">
         <h3 className="mb-4">Registered Vendors</h3>
@@ -171,7 +193,8 @@ export function VendorManagement() {
               </tr>
             </thead>
             <tbody>
-              {vendors.map((vendor) => (
+              {!loadError && (isLoading || !filteredVendors.length) && <tr><td colSpan={5} className="p-6 text-center text-gray-500">{isLoading ? "Loading vendors..." : search ? "No vendors match your search." : "No vendors registered. Register a vendor to get started."}</td></tr>}
+              {filteredVendors.map((vendor) => (
                 <tr key={vendor._id} className="border-b border-gray-100 hover:bg-gray-50">
                   <td className="p-3 font-medium">
                     {vendor.vendor_no}
@@ -190,12 +213,10 @@ export function VendorManagement() {
                   </td>
                   <td className="p-3">
                     <div className="flex items-center justify-end gap-2">
-                      <Button variant="ghost" size="sm">
-                        <Edit className="w-4 h-4" />
-                      </Button>
                       <Button
                         variant="ghost"
                         size="sm"
+                        aria-label={"Delete " + vendor.vendor_name}
                         onClick={() => handleDeleteVendor(vendor._id)}
                       >
                         <Trash2 className="w-4 h-4 text-red-600" />

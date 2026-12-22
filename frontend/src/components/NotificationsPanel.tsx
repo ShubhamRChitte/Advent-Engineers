@@ -1,4 +1,6 @@
-import { useState, useEffect } from 'react';
+import { formatDateTime } from '@/utils/formatDate';
+import { LoadState } from './common/LoadState';
+import { useState, useEffect, useRef } from 'react';
 import axios from '@/utils/axiosConfig';
 import { Card } from './ui/card';
 import { Badge } from './ui/badge';
@@ -23,52 +25,38 @@ export function NotificationsPanel() {
   const [filter, setFilter] = useState<'all' | 'unread' | 'approval'>('all');
   const [strictApprovals, setStrictApprovals] = useState<any[]>([]);
 
-  const fetchStrictApprovals = async () => {
-    if (!isAdmin) return;
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const loaded = useRef(false);
+  const refresh = async () => {
+    if (!loaded.current) setLoading(true);
+    setLoadError('');
     try {
-      const res = await axios.get('/strict-approvals', { withCredentials: true, headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
-      if (Array.isArray(res.data)) {
-        setStrictApprovals(res.data);
-      } else if (res.data.success && Array.isArray(res.data.data)) {
-        setStrictApprovals(res.data.data);
-      }
-    } catch (err) {
-      console.error("Error fetching strict approvals:", err);
-    }
+      const [list, count, approvals] = await Promise.all([
+        axios.get('/notifications'), axios.get('/notifications/unread-count'),
+        isAdmin ? axios.get('/strict-approvals') : Promise.resolve({data: []})
+      ]);
+      setNotifications(list.data.notifications || []);
+      setUnreadCount(count.data.count || 0);
+      setStrictApprovals(Array.isArray(approvals.data) ? approvals.data : approvals.data.data || []);
+      loaded.current = true;
+    } catch { setLoadError('Notifications could not be refreshed.'); }
+    finally { setLoading(false); }
   };
-
-  const fetchUnreadCount = () => {
-    axios.get(`/notifications/unread-count`, { withCredentials: true, headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } })
-      .then(res => setUnreadCount(res.data.count))
-      .catch(err => console.error("Error fetching unread count:", err));
-  };
-
-  const fetchNotifications = () => {
-    axios.get(`/notifications`, { withCredentials: true, headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } })
-      .then(res => setNotifications(res.data.notifications))
-      .catch(err => console.error("Error fetching notifications:", err));
-  };
-
   useEffect(() => {
-    fetchUnreadCount();
-    fetchNotifications();
-    fetchStrictApprovals();
-
-    // Polling for new notifications every 30 seconds
-    const interval = setInterval(() => {
-      fetchUnreadCount();
-      fetchStrictApprovals();
-    }, 30000);
-    return () => clearInterval(interval);
+    void refresh();
+    const timer = setInterval(refresh, 30000);
+    return () => clearInterval(timer);
   }, []);
 
   const markAsRead = async (id: string) => {
+    if (notifications.find(n => n._id === id)?.isRead) return;
     try {
       await axios.put(`/notifications/${id}/read`, {}, { withCredentials: true, headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
       setNotifications(notifications.map(n => n._id === id ? { ...n, isRead: true } : n));
       setUnreadCount(prev => Math.max(0, prev - 1));
     } catch (err) {
-      console.error("Error marking read:", err);
+      setLoadError("Unable to mark notification as read.");
     }
   };
 
@@ -78,16 +66,17 @@ export function NotificationsPanel() {
       setNotifications(notifications.map(n => ({ ...n, isRead: true })));
       setUnreadCount(0);
     } catch (err) {
-      console.error("Error marking all read:", err);
+      setLoadError("Unable to mark notifications as read.");
     }
   };
 
   const removeNotification = async (id: string) => {
     try {
       await axios.delete(`/notifications/${id}`, { withCredentials: true, headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+      if (!notifications.find(n => n._id === id)?.isRead) setUnreadCount(count => Math.max(0, count - 1));
       setNotifications(notifications.filter(n => n._id !== id));
     } catch (err) {
-      console.error("Error deleting notification:", err);
+      setLoadError("Unable to remove notification.");
     }
   };
 
@@ -104,7 +93,7 @@ export function NotificationsPanel() {
 
       if (res.data.success) {
         // Refresh strict approvals and remove this notification
-        fetchStrictApprovals();
+        void refresh();
         removeNotification(notificationId);
       }
     } catch (err) {
@@ -140,9 +129,9 @@ export function NotificationsPanel() {
   };
 
   return (
-    <Sheet>
+    <Sheet onOpenChange={open => { if (open) void refresh(); }}>
       <SheetTrigger asChild>
-        <button className="relative p-2 text-gray-600 hover:bg-gray-50 rounded-lg">
+        <button aria-label="Notifications" className="relative p-2 text-gray-600 hover:bg-gray-50 rounded-lg">
           <Bell className="w-5 h-5" />
           {unreadCount > 0 && (
             <Badge className="absolute -top-1 -right-1 w-5 h-5 p-0 flex items-center justify-center bg-red-500 text-white">
@@ -167,7 +156,7 @@ export function NotificationsPanel() {
             </div>
           </SheetHeader>
 
-          <div className="flex items-center justify-between">
+          <div className="app-notification-filters flex items-center justify-between">
             <div className="flex bg-slate-100 p-1 rounded-lg">
               <button 
                 onClick={() => setFilter('all')}
@@ -205,7 +194,7 @@ export function NotificationsPanel() {
         </div>
         
         <div className="flex-1 overflow-y-auto p-6 pt-4 space-y-3 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-gray-200 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-gray-300">
-            {notifications.filter(n => {
+            {loading || loadError ? <LoadState loading={loading} error={loadError} onRetry={refresh} subject="notifications" /> : notifications.filter(n => {
               if (filter === 'all') return true;
               if (filter === 'unread') return !n.isRead;
               if (filter === 'approval') return n.type === 'STRICT_APPROVAL_REQUESTED' || n.message.includes('Strict Approval');
@@ -252,7 +241,7 @@ export function NotificationsPanel() {
                       <div className="flex flex-wrap items-center justify-between gap-y-2 mt-2">
                         <span className="text-xs text-slate-400 whitespace-nowrap flex items-center gap-1.5">
                           <Clock className="w-3.5 h-3.5" />
-                          {new Date(notification.createdAt).toLocaleString()}
+                          {formatDateTime(new Date(notification.createdAt))}
                         </span>
 
                         {!notification.isRead && (
@@ -306,7 +295,7 @@ export function NotificationsPanel() {
                           removeNotification(notification._id);
                         }}
                         className="absolute top-2 right-2 p-1.5 hover:bg-red-50 rounded-md text-slate-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"
-                        title="Remove"
+                        aria-label="Remove notification" title="Remove"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>

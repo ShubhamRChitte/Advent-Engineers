@@ -1,3 +1,5 @@
+import { LoadState } from '../common/LoadState';
+import { useRouteState } from '../../utils/useRouteState';
 import { useState, useEffect, useMemo } from 'react';
 import axios from '@/utils/axiosConfig';
 import { Card } from '../ui/card';
@@ -24,9 +26,10 @@ interface Order {
 
 export function Orders(_props: OrdersProps) {
     const [orders, setOrders] = useState<Order[]>([]);
+    const [loadError, setLoadError] = useState(false);
     const [loading, setLoading] = useState(true);
-    const [searchTerm, setSearchTerm] = useState('');
-    const [selectedClient, setSelectedClient] = useState<string>('All');
+    const [searchTerm, setSearchTerm] = useRouteState("queue-search", "", {replace:true});
+    const [selectedClient, setSelectedClient] = useRouteState<string>("queue-client", "All", {replace:true});
 
     useEffect(() => {
         fetchCompletedOrders();
@@ -34,12 +37,13 @@ export function Orders(_props: OrdersProps) {
 
     const fetchCompletedOrders = async () => {
         try {
-            setLoading(true);
+            setLoading(true); setLoadError(false);
             const res = await axios.get(`/core-tests/orders/approved`, {
                 withCredentials: true,
             });
             setOrders(res.data);
         } catch (err) {
+            setLoadError(true);
             console.error('Failed to fetch completed orders:', err);
         } finally {
             setLoading(false);
@@ -74,6 +78,7 @@ export function Orders(_props: OrdersProps) {
         return grouped;
     }, [orders, searchTerm, selectedClient]);
 
+    if (loadError) return <LoadState error={loadError} onRetry={fetchCompletedOrders} subject="completed core orders" />;
     if (loading) {
         return <div className="p-8 text-center text-gray-500">Loading completed orders...</div>;
     }

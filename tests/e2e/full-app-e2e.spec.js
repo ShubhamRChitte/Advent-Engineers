@@ -46,11 +46,26 @@ test('CT pipeline persists all stages, renders real customer report metadata, an
   await expect(page.locator('#ct-customer-report')).toContainText('Final Tester One');
   await expect(page.locator('#ct-customer-report')).not.toContainText('Kanchan Sirsat');
   await expect(page.locator('#ct-customer-report')).not.toContainText('Invalid Date');
+  await loginViaUI(page, 'FIN001');
+  await page.locator('nav').getByRole('button', { name: 'Inspection', exact: true }).click();
+  await page.getByRole('button', { name: 'New Inspection Batch', exact: true }).first().click();
+  await page.getByText(unit.uniqueId, { exact: true }).click();
+  await page.getByRole('button', { name: 'Create Inspection Batch', exact: true }).click();
+  const unitDetails = '**/api/transformers/' + unit.uniqueId;
+  await page.route(unitDetails, route => route.fulfill({status:500, contentType:'application/json', body:'{}'}));
+  await page.getByRole('button', { name: 'Start Inspection', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Unable to load CT inspection details');
+  await page.unroute(unitDetails);
+  await page.getByRole('alert').getByRole('button', {name:'Retry', exact:true}).click();
+  await expect(page.locator('main')).toContainText('11 kV');
+  await expect(page.locator('main')).toContainText('15 VA');
+  await expect(page.locator('main')).toContainText(m);
+  await expect(page.locator('main')).not.toContainText('30 VA');
   await page.getByRole('button', { name: /log ?out/i }).click();
   await expect(page.getByRole('button', { name: 'Login', exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Login', exact: true })).toBeVisible();
-  diagnostics.assertClean();
+  diagnostics.assertClean(['500 http://localhost:5099/api/transformers/' + unit.uniqueId]);
 });
 
 test('every operational role logs in to its own dashboard and survives refresh', async ({ page, request }) => {

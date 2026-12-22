@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { useState, useEffect } from 'react';
 import axios from '@/utils/axiosConfig';
 
@@ -121,7 +122,7 @@ export function AfterPrimaryReportsDashboard() {
                                                 <p className="text-xs text-gray-500 truncate">{tf.name || 'Unknown Name'}</p>
                                                 <p className="text-xs text-gray-400 mt-1">
                                                     {tf.testHistory?.primary_test?.timestamp
-                                                        ? new Date(tf.testHistory.primary_test.timestamp).toLocaleDateString()
+                                                        ? formatDate(new Date(tf.testHistory.primary_test.timestamp))
                                                         : 'No Date'}
                                                 </p>
                                             </div>

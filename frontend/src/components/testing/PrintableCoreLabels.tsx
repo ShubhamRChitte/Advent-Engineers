@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { useRef } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Button } from '../ui/button';
@@ -168,7 +169,7 @@ export function PrintableCoreLabels({
 
   const getCurrentDate = () => {
     const date = new Date();
-    return date.toLocaleDateString('en-GB');
+    return formatDate(date);
   };
 
   return (

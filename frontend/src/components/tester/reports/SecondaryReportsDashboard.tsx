@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { useState, useEffect } from 'react';
 import { Card } from '../../ui/card';
 import { Badge } from '../../ui/badge';
@@ -163,7 +164,7 @@ export function SecondaryReportsDashboard() {
                                                 <p className="text-xs text-gray-500 truncate">{tf.name || 'Unknown Name'}</p>
                                                 <p className="text-xs text-gray-400 mt-1">
                                                     {tf.testHistory?.secondary_test?.timestamp
-                                                        ? new Date(tf.testHistory.secondary_test.timestamp).toLocaleDateString()
+                                                        ? formatDate(new Date(tf.testHistory.secondary_test.timestamp))
                                                         : 'No Date'}
                                                 </p>
                                             </div>

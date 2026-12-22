@@ -575,7 +575,7 @@ export function SecondaryCoreSelection({ transformer: initialTransformer, onCore
               <p className="text-sm text-red-700">One or more cores have failed the accuracy class limit. Admin approval is required.</p>
             </div>
             <Button
-              className="bg-red-600 hover:bg-red-700 text-white gap-2 px-8"
+              className="bg-[#003a70] hover:bg-[#002a50] text-white gap-2 px-8"
               onClick={handleStrictApproval}
             >
               <CheckCircle className="w-4 h-4" />

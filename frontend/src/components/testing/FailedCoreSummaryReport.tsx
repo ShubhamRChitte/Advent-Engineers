@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { FailedCore } from './CoreTestingForm';
 import adventLogo from '../../assets/advent_logo.jpg';
 
@@ -14,7 +15,7 @@ export function FailedCoreSummaryReport({
     clientName = '—',
     reportId: customReportId,
 }: FailedCoreSummaryReportProps) {
-    const reportDate = new Date().toLocaleDateString('en-GB');
+    const reportDate = formatDate(new Date());
 
     // Derive a document ID
     const firstJobId = data?.[0]?.jobId || '';
@@ -467,9 +468,9 @@ export function FailedCoreSummaryReport({
                                         <tr key={i}>
                                             <td className="fcr-sum-col-date">
                                                 {item.failedAt
-                                                    ? new Date(item.failedAt).toLocaleDateString('en-GB')
+                                                    ? formatDate(new Date(item.failedAt))
                                                     : item.createdAt
-                                                        ? new Date(item.createdAt).toLocaleDateString('en-GB')
+                                                        ? formatDate(new Date(item.createdAt))
                                                         : '-'}
                                             </td>
                                             <td className="fcr-sum-col-vendor">

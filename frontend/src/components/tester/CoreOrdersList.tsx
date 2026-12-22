@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { useState, useEffect } from 'react';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
@@ -387,7 +388,7 @@ export function CoreOrdersList({ onStartTesting, onViewReports, user, type = 'ac
                                   <tbody>
                                     {stats.userReadings.map((reading, idx) => (
                                       <tr key={idx} className="border-b border-gray-100 last:border-0">
-                                        <td className="p-2 text-gray-600">{new Date(reading.date).toLocaleDateString('en-GB')}</td>
+                                        <td className="p-2 text-gray-600">{formatDate(new Date(reading.date))}</td>
                                         <td className="p-2 font-mono text-gray-700">{reading.coreId}</td>
                                         <td className="p-2 text-gray-600">{reading.type}</td>
                                         <td className="p-2 text-gray-600 font-mono text-xs">{reading.readingValue || '-'}</td>

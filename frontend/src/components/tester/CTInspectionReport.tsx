@@ -1,3 +1,7 @@
+import { LoadState } from '../common/LoadState';
+import { formatDate } from '@/utils/formatDate';
+import { useSaveBeforeLeave } from '../../utils/useSaveBeforeLeave';
+import { ResponsiveReport } from '../common/ResponsiveReport';
 import { useState, useEffect, useRef } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import { Button } from '../ui/button';
@@ -79,6 +83,7 @@ const PassFailButton = ({
   ) : (
     <button
       type="button"
+      data-reading-action aria-pressed={isActive}
       onClick={onToggle}
       className={`h-8 px-4 text-xs font-bold rounded-lg border transition-all ${isActive
           ? target === 'Pass'
@@ -96,6 +101,8 @@ export function CTInspectionReport({ transformer, testerName, batchId, batchTran
   const isBatchMode = !!(batchId && batchTransformerId);
   const [readOnly, setReadOnly] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [loadingReport, setLoadingReport] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [inspectionData, setInspectionData] = useState<any>({});
   const [activeCoreTest, setActiveCoreTest] = useState<any | null>(null);
 
@@ -111,7 +118,7 @@ export function CTInspectionReport({ transformer, testerName, batchId, batchTran
 
   const [selectedCoreIndex, setSelectedCoreIndex] = useState(0);
 
-  const testDate = new Date().toLocaleDateString('en-GB');
+  const testDate = formatDate(new Date());
 
   const orderObj = transformer.fullOrder || transformer.orderId || {};
 
@@ -125,14 +132,11 @@ export function CTInspectionReport({ transformer, testerName, batchId, batchTran
         if (typeStr.includes('protection')) mappedType = 'protection';
         else if (typeStr.includes('ps')) mappedType = 'ps';
 
-        let coreId = '';
-        if (mappedType === 'metering') {
-          coreId = transformer.testHistory?.secondary_test?.meteringCoreId || `M-${transformer.uniqueId}-${idx + 1}`;
-        } else if (mappedType === 'ps') {
-          coreId = transformer.testHistory?.secondary_test?.psCoreId || `PS-${transformer.uniqueId}-${idx + 1}`;
-        } else {
-          coreId = transformer.testHistory?.secondary_test?.protectionCoreId || `P-${transformer.uniqueId}-${idx + 1}`;
-        }
+        const results = transformer.testHistory?.final_test?.[mappedType + "_results"] || [];
+        const ids = [...new Set(results.map((r: any) => r.internalCoreNo || r.coreId).filter(Boolean))];
+        const typeIndex = list.filter(c => c.coreType === mappedType).length;
+        const coreId = ids[typeIndex] || transformer.testHistory?.secondary_test?.[mappedType + "CoreId"] || "";
+
 
         list.push({
           coreNumber: idx + 1,
@@ -141,19 +145,19 @@ export function CTInspectionReport({ transformer, testerName, batchId, batchTran
           accuracyClass: coreGroup.accuracyClass || '0.5',
           primaryCurrent: coreGroup.primaryCurrent || '',
           secondaryCurrent: coreGroup.secondaryCurrent || '1',
-          burden: coreGroup.burden || '',
-          stc: coreGroup.stc || transformer.stc || 'N/A'
+          burden: coreGroup.burden || orderObj.burden || '',
+          stc: coreGroup.stc || orderObj.stc || transformer.stc || 'N/A'
         });
       });
     } else {
       list.push({ 
         coreNumber: 1, 
         coreType: 'metering', 
-        coreId: `M-${transformer.uniqueId}-1`, 
+        coreId: '',
         accuracyClass: '0.2S',
         primaryCurrent: transformer.rating?.split('/')[0] || '',
         secondaryCurrent: transformer.ratedSecondaryCurrent || '1',
-        burden: transformer.burden || '30',
+        burden: orderObj.burden || transformer.burden || '',
         stc: transformer.stc || 'N/A'
       });
     }
@@ -180,6 +184,7 @@ export function CTInspectionReport({ transformer, testerName, batchId, batchTran
 
   // Load existing inspection data
   const load = async () => {
+    setLoadingReport(true); setLoadError(false);
     try {
       // Batch mode: load from independent CT inspection collection
       const url = isBatchMode
@@ -203,14 +208,24 @@ export function CTInspectionReport({ transformer, testerName, batchId, batchTran
           setReadOnly(true);
         }
       }
-    } catch { /* no existing data */ }
+    } catch (error: any) { if (error.response?.status !== 404) setLoadError(true); }
+    finally { setLoadingReport(false); }
   };
 
   useEffect(() => {
     if (transformer?.uniqueId) load();
   }, [transformer?.uniqueId]);
 
+  const dataErrors = [
+    !((orderObj.voltageRating || orderObj.nominalSystemVoltage || transformer.voltageRating)) && 'system voltage',
+    !(orderObj.burden || transformer.burden) && 'burden',
+    !orderObj.coreDetails?.length && 'core configuration',
+    cores.some(core => !core.coreId) && 'tested core IDs',
+    orderObj.coreDetails?.some((core: any) => !core.accuracyClass) && 'accuracy classes'
+  ].filter(Boolean);
+  const markSaved = useSaveBeforeLeave([polarityResult, meggarPrimaryToSecondary, meggarPrimaryToEarth, meggarSecondaryToEarth, meggarCoreToCore, hvSecondaryWinding, hvPrimaryWinding, hvBetweenCore, ovitTest], undefined, !readOnly && !loadingReport && !loadError, saving);
   const handleSave = async () => {
+    if (dataErrors.length) { toast.error("Correct missing report data before completing inspection."); return; }
     setSaving(true);
     try {
       const payload = {
@@ -227,6 +242,7 @@ export function CTInspectionReport({ transformer, testerName, batchId, batchTran
         : `/final/inspection/${encodeURIComponent(transformer.uniqueId)}`;
       const res = await axios.post(saveUrl, payload, { withCredentials: true });
       if (res.data.success) {
+        markSaved();
         toast.success('Inspection report saved successfully.');
         setReadOnly(true);
         load();
@@ -256,10 +272,11 @@ export function CTInspectionReport({ transformer, testerName, batchId, batchTran
     setter(current === target ? '' : target);
   };
 
+  if (loadingReport || loadError) return <LoadState loading={loadingReport} error={loadError} onRetry={load} subject="inspection readings" />;
   // --- SUBVIEW: ACTIVE CORE TEST ---
   if (activeCoreTest) {
     return (
-      <div className="space-y-6">
+      <ResponsiveReport editing={!readOnly}><div className="space-y-6">
         <div className="flex items-center justify-between no-print">
           <Button variant="outline" size="sm" onClick={handleBackFromCoreTest} className="gap-2">
             &larr; Back to Inspection Report
@@ -313,17 +330,14 @@ export function CTInspectionReport({ transformer, testerName, batchId, batchTran
             />
           )}
         </div>
-      </div>
+      </div></ResponsiveReport>
     );
   }
 
   // --- MAIN VIEW: CT INSPECTION REPORT ---
   return (
-    <>
-      <div className="w-full overflow-x-auto bg-gray-50 py-4 flex justify-start md:justify-center no-print-scroll print:block print:w-auto print:overflow-visible print:bg-white print:p-0">
-        <div className="print-container w-[210mm] min-w-[210mm] print:w-full print:min-w-0 print:max-w-full secondary-print-page">
-          {/* Toolbar */}
-          <div className="flex items-center justify-between insp-no-print mb-4 w-full px-2">
+    <ResponsiveReport editing={!readOnly}>
+<div className="test-report-toolbar no-print">
             <span className="text-sm font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-3 py-1.5 rounded-lg font-mono">Inspection Report</span>
             <div className="flex gap-2 items-center">
               {readOnly ? (
@@ -331,17 +345,23 @@ export function CTInspectionReport({ transformer, testerName, batchId, batchTran
                   <Edit2 className="w-4 h-4" /> Edit
                 </Button>
               ) : (
-                <Button variant="outline" size="sm" onClick={handleSave} disabled={saving}
+                <Button variant="outline" size="sm" onClick={handleSave} disabled={saving || dataErrors.length > 0}
                    className="gap-2 border-green-600 text-green-600 hover:bg-green-50 font-semibold">
                   <Save className="w-4 h-4" />{saving ? 'Saving...' : 'Save'}
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={handlePrint} className="gap-2">
+              <Button variant="outline" size="sm" onClick={handlePrint} disabled={dataErrors.length > 0} className="gap-2">
                 <Printer className="w-4 h-4" /> Print
               </Button>
             </div>
           </div>
+<>
+      <div className="w-full overflow-x-auto bg-gray-50 py-4 flex justify-start md:justify-center no-print-scroll print:block print:w-auto print:overflow-visible print:bg-white print:p-0">
+        <div className="print-container w-[210mm] min-w-[210mm] print:w-full print:min-w-0 print:max-w-full secondary-print-page">
+          {/* Toolbar */}
 
+
+          {dataErrors.length > 0 && <p role="alert" className="p-4 text-red-700">Missing report data: {dataErrors.join(", ")}. Correct the order/test records before completing inspection.</p>}
           {/* Printable Report */}
           <div ref={printRef} id="printable-report" className="report-wrapper secondary-report-wrapper">
             <style>{secondaryReportPrintStyles}</style>
@@ -392,9 +412,9 @@ export function CTInspectionReport({ transformer, testerName, batchId, batchTran
 
               <ReportSpecBox
                 items={[
-                  { label: 'Specification', value: `${transformer.voltageRating || '33'} KV` },
+                  { label: 'Specification', value: String(transformer.voltageRating || orderObj.voltageRating || orderObj.nominalSystemVoltage || 'N/A').replace(/\s*k?v$/i, '') + ' kV' },
                   { label: 'CT Ratio', value: currentRatio },
-                  { label: 'Burden', value: `${selectedCore.burden || transformer.burden || '30'} VA` },
+                  { label: 'Burden', value: `${selectedCore.burden || orderObj.burden || transformer.burden || 'N/A'} VA` },
                   { label: 'Class', value: selectedCore.accuracyClass || '0.5' },
                   { label: 'STC', value: selectedCore.stc || 'N/A' }
                 ]}
@@ -547,6 +567,6 @@ export function CTInspectionReport({ transformer, testerName, batchId, batchTran
           </Button>
         </div>
       )}
-    </>
+    </></ResponsiveReport>
   );
 }

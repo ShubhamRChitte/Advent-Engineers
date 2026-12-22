@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 
 import logoImage from 'figma:asset/d4d1bc6f9b0c444f1821bbe84a4da57caf7080d2.png';
 import { ImageWithFallback } from '../figma/ImageWithFallback';
@@ -20,11 +21,7 @@ export const getStageBannerTitle = (stage: ReportStage) => {
   return 'METERING & PROTECTION CORE TEST REPORT';
 };
 
-export const formatReportDate = (value?: string | Date) => {
-  if (!value) return new Date().toLocaleDateString('en-GB');
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? new Date().toLocaleDateString('en-GB') : parsed.toLocaleDateString('en-GB');
-};
+export const formatReportDate = (value?: string | Date) => formatDate(value || new Date());
 
 export function ReportHeader({
   stage,

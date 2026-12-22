@@ -261,18 +261,25 @@ router.get("/all-employees", isAdmin, async (req, res) => {
         const limit = parseInt(req.query.limit) || 0;
         const skip = parseInt(req.query.skip) || 0;
 
+        const query = {};
+        if (typeof req.query.search === 'string' && req.query.search.trim()) {
+            const search = { $regex: req.query.search.trim().replace(/[.*+?^\${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+            query.$or = ['fullName', 'employeeId', 'emailId', 'department', 'departments'].map(field => ({ [field]: search }));
+        }
+        if (req.query.status === 'active' || req.query.status === 'inactive') query.activeStatus = req.query.status === 'active';
+
         if (req.query.paginated === 'true') {
-            const users = await UserModel.find({})
+            const users = await UserModel.find(query)
                 .select("-password")
                 .sort({ createdAt: -1 })
                 .skip(skip)
                 .limit(limit)
                 .lean();
             
-            const totalCount = await UserModel.countDocuments({});
+            const totalCount = await UserModel.countDocuments(query);
             res.status(200).json({ success: true, users, totalCount });
         } else {
-            const users = await UserModel.find({}).select("-password").sort({ createdAt: -1 }).limit(1000).lean();
+            const users = await UserModel.find(query).select("-password").sort({ createdAt: -1 }).limit(1000).lean();
             res.status(200).json({ success: true, users });
         }
     } catch (error) {

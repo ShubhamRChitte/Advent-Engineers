@@ -1,3 +1,4 @@
+import { formatTime } from '@/utils/formatDate';
 import { useState, useEffect } from 'react';
 import axios from '@/utils/axiosConfig';
 import { Card } from '../ui/card';
@@ -80,7 +81,7 @@ export function AdminAnalyticsDashboard() {
           <Badge variant="outline" className="px-3 py-1 bg-green-50 text-green-700 border-green-100 animate-pulse">
             LIVE UPDATES
           </Badge>
-          <span className="text-xs text-gray-400">Last updated: {new Date().toLocaleTimeString()}</span>
+          <span className="text-xs text-gray-400">Last updated: {formatTime(new Date())}</span>
         </div>
       </div>
 

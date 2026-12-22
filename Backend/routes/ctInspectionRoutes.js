@@ -4,6 +4,24 @@ const { isAuthenticated } = require('../middlewares/authMiddleware');
 const { CTInspectionBatchModel } = require('../models/CTInspectionBatchModel');
 const { TransformerModel } = require('../models/TransformerModel');
 const { CounterModel } = require('../models/CounterModel');
+const { inspectionQuery } = require('../utils/inspectionEligibility');
+
+async function missingReportData(uniqueId) {
+  const transformer = await TransformerModel.findOne({ uniqueId }).populate('orderId').lean();
+  const order = transformer?.orderId;
+  if (!order || !(order.voltageRating || order.nominalSystemVoltage) || !order.burden || !order.coreDetails?.length) return true;
+  const counts = {};
+  for (const core of order.coreDetails) {
+    if (!core.accuracyClass) return true;
+    const type = String(core.coreType || '').toLowerCase();
+    const ids = new Set((transformer.testHistory?.final_test?.[type + '_results'] || []).map(row => row.internalCoreNo || row.coreId).filter(Boolean));
+    const fallback = transformer.testHistory?.secondary_test?.[type + 'CoreId'];
+    if (fallback) ids.add(fallback);
+    counts[type] = (counts[type] || 0) + 1;
+    if (ids.size < counts[type]) return true;
+  }
+  return false;
+}
 
 // ── Helper: Generate batch number INS-CT-YYYY-NNN ──────────────────────────
 async function generateCTBatchNumber() {
@@ -39,6 +57,12 @@ router.post('/batches', isAuthenticated, async (req, res) => {
       return res.status(400).json({ success: false, message: 'At least one transformer is required.' });
     }
 
+    const eligible = await TransformerModel.find({
+      ...await inspectionQuery("CT"), uniqueId: { $in: transformers.map(t => t.transformerId) }
+    }).populate("orderId").lean();
+    if (eligible.length !== transformers.length) {
+      return res.status(400).json({ success: false, message: "Select distinct, approved CT transformers only." });
+    }
     const batchNumber = await generateCTBatchNumber();
     const createdBy = req.user?.name || req.user?.fullName || 'CT Tester';
 
@@ -46,11 +70,11 @@ router.post('/batches', isAuthenticated, async (req, res) => {
       batchNumber,
       createdBy,
       status: 'In Progress',
-      transformers: transformers.map(t => ({
-        transformerId: t.transformerId,
-        jobId:         t.jobId || '',
-        customerName:  t.customerName || '',
-        orderId:       t.orderId || null,
+      transformers: eligible.map(t => ({
+        transformerId: t.uniqueId,
+        jobId:         t.orderId.jobId,
+        customerName:  t.orderId.clientName,
+        orderId:       t.orderId._id,
         status:        'Pending',
         reportData:    {}
       }))
@@ -87,12 +111,7 @@ router.get('/available-transformers', isAuthenticated, async (req, res) => {
     const { q = '', excludeBatchId } = req.query;
 
     // CT transformers that have completed final testing
-    const baseQuery = {
-      $or: [
-        { 'testHistory.final_test.status': 'Completed' },
-        { 'finalReportData': { $exists: true } }
-      ]
-    };
+    const baseQuery = await inspectionQuery('CT');
 
     if (q.trim()) {
       const re = new RegExp(q.trim(), 'i');
@@ -161,6 +180,7 @@ router.post('/report/:batchId/:transformerId', isAuthenticated, async (req, res)
   try {
     const { batchId, transformerId } = req.params;
     const reportData = req.body;
+    if (await missingReportData(transformerId)) return res.status(400).json({ success: false, message: "Required order specifications or tested core IDs are missing." });
 
     const batch = await CTInspectionBatchModel.findById(batchId);
     if (!batch) return res.status(404).json({ success: false, message: 'Batch not found.' });
@@ -193,6 +213,7 @@ router.patch('/batches/:batchId/transformers/:transformerId/status', isAuthentic
     const { batchId, transformerId } = req.params;
     const { status } = req.body;
 
+    if (status === 'Completed' && await missingReportData(transformerId)) return res.status(400).json({ success: false, message: "Required order specifications or tested core IDs are missing." });
     if (!['Pending', 'In Progress', 'Completed'].includes(status)) {
       return res.status(400).json({ success: false, message: 'Invalid status.' });
     }

@@ -1,3 +1,5 @@
+import { formatDate } from '@/utils/formatDate';
+import { formatVoltage } from '@/utils/formatVoltage';
 import { useState, useEffect } from 'react';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
@@ -213,7 +215,7 @@ export function PTTransformersList({ order, onStartTest, onBack, testStage = 'fi
             testHistory: t.testHistory,
             currentStage: t.currentStage,
             voltageClass: (order.voltageRating || order.nominalSystemVoltage) 
-              ? `${order.voltageRating || order.nominalSystemVoltage}kV` 
+              ? `${formatVoltage(order.voltageRating || order.nominalSystemVoltage)}`
               : 'N/A'
           };
         });
@@ -353,11 +355,11 @@ export function PTTransformersList({ order, onStartTest, onBack, testStage = 'fi
             <p className="text-sm text-gray-500 font-semibold italic">Order Date</p>
             <p className="font-medium mt-1">
               {order.createdAt && !isNaN(new Date(order.createdAt).getTime()) 
-                ? new Date(order.createdAt).toLocaleDateString('en-GB') 
+                ? formatDate(new Date(order.createdAt))
                 : (order.assignedDate && !isNaN(new Date(order.assignedDate).getTime()) 
-                    ? new Date(order.assignedDate).toLocaleDateString('en-GB') 
+                    ? formatDate(new Date(order.assignedDate))
                     : (order.deadline && !isNaN(new Date(order.deadline).getTime())
-                        ? new Date(order.deadline).toLocaleDateString('en-GB')
+                        ? formatDate(new Date(order.deadline))
                         : 'N/A'))}
             </p>
           </div>

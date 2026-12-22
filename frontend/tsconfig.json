@@ -27,7 +27,6 @@
         "noImplicitReturns": true,
         "noPropertyAccessFromIndexSignature": true,
         /* Path aliases for cleaner imports */
-        "baseUrl": ".",
         "paths": {
             "@/*": [
                 "./src/*"

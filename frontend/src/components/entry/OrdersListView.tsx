@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { useState, useEffect } from 'react';
 import useSWR from 'swr';
 import axios from '@/utils/axiosConfig';
@@ -115,7 +116,7 @@ export function OrdersListView(_props: OrdersListViewProps) {
           ...selectedOrder,
           id: selectedOrder._id, // Map for view compatibility
           orderId: selectedOrder.jobId,
-          orderDate: new Date(selectedOrder.createdAt).toLocaleDateString()
+          orderDate: formatDate(new Date(selectedOrder.createdAt))
         }}
         onBack={() => setSelectedOrder(null)}
       />
@@ -246,7 +247,7 @@ export function OrdersListView(_props: OrdersListViewProps) {
                   <td className="p-4">
                     <div className="flex items-center gap-2">
                       <Calendar className="w-4 h-4 text-gray-400" />
-                      <span className="text-sm">{new Date(order.createdAt).toLocaleDateString()}</span>
+                      <span className="text-sm">{formatDate(new Date(order.createdAt))}</span>
                     </div>
                   </td>
                   <td className="p-4">

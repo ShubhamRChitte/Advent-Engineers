@@ -1,3 +1,7 @@
+import { formatDate } from '@/utils/formatDate';
+import { LoadState } from '../common/LoadState';
+import { useRouteState } from '../../utils/useRouteState';
+import { routeTransformer } from '../../utils/routeData';
 import { useState, useEffect, useRef } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import { Card } from '../ui/card';
@@ -38,14 +42,15 @@ export function PTReportsList({ onBack }: PTReportsListProps) {
     // Data State
     const [reports, setReports] = useState<CompletedTransformer[]>([]);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
     const [groupByJob, setGroupByJob] = useState<Record<string, CompletedTransformer[]>>({});
 
     // UI State
-    const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
-    const [selectedTransformer, setSelectedTransformer] = useState<CompletedTransformer | null>(null);
-    const [searchQuery, setSearchQuery] = useState('');
+    const [selectedJobId, setSelectedJobId] = useRouteState<string | null>("job", null, {clear: ["unit"]});
+    const [selectedTransformer, setSelectedTransformer] = useRouteState<CompletedTransformer | null>("unit", null, {load: routeTransformer, id: value => value?.uniqueId || ""});
+    const [searchQuery, setSearchQuery] = useRouteState("report-search", "", {replace: true});
     const [selectedTester, setSelectedTester] = useState<string>('All');
-    const [customerReportJob, setCustomerReportJob] = useState<string | null>(null);
+    const [customerReportJob, setCustomerReportJob] = useRouteState<string | null>("customer-job", null);
     const printRef = useRef<HTMLDivElement>(null);
     const handlePrint = useReactToPrint({
         contentRef: printRef,
@@ -64,6 +69,7 @@ export function PTReportsList({ onBack }: PTReportsListProps) {
 
     const fetchReports = async () => {
         setLoading(true);
+        setLoadError(false);
         try {
             const token = localStorage.getItem('token');
             const response = await axios.get(`/pt-tests/reports`, {
@@ -86,11 +92,14 @@ export function PTReportsList({ onBack }: PTReportsListProps) {
             setGroupByJob(grouped);
 
         } catch (error) {
+            setLoadError(true);
             console.error("Error fetching PT reports:", error);
         } finally {
             setLoading(false);
         }
     };
+    if (loadError) return <LoadState error={loadError} onRetry={fetchReports} subject="test reports" />;
+
 
     // --- LEVEL 3: REPORT VIEW ---
     if (selectedTransformer) {
@@ -308,7 +317,7 @@ export function PTReportsList({ onBack }: PTReportsListProps) {
 
                                 // Latest test date (timestamp-based)
                                 const latestTs = getGroupLatestDate(transformers);
-                                const lastTestDate = latestTs > 0 ? new Date(latestTs).toLocaleDateString('en-GB') : 'N/A';
+                                const lastTestDate = latestTs > 0 ? formatDate(new Date(latestTs)) : 'N/A';
 
                                 return (
                                     <Card

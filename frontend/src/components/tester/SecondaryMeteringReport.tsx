@@ -1,3 +1,7 @@
+import { LoadState } from '../common/LoadState';
+import { useSaveBeforeLeave } from '../../utils/useSaveBeforeLeave';
+import { ResponsiveReport } from '../common/ResponsiveReport';
+import { formatVoltage } from '@/utils/formatVoltage';
 import { machineRatioIndex, applyMeteringReading } from '@/utils/machineReadings';
 import axios from "axios";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
@@ -81,6 +85,9 @@ export function SecondaryMeteringReport({
 
   const printRef = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState(false);
+  const [loadingResults, setLoadingResults] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reload, setReload] = useState(0);
   const handlePrint = useReactToPrint({
     contentRef: printRef,
     documentTitle: `Advent_Engineers_Test_Report_${transformer.uniqueId}`,
@@ -259,6 +266,8 @@ export function SecondaryMeteringReport({
     let isCancelled = false;
 
     const fetchLatestData = async () => {
+      setLoadError(false);
+      setLoadingResults(true);
       const targetCoreId = coreId || selectedCoreId;
       try {
         if (stage === 'inspection') {
@@ -269,6 +278,7 @@ export function SecondaryMeteringReport({
               currentInspectionData = checkRes.data.data;
             }
           } catch (e) {
+        if (!isCancelled && ((e as any)?.response?.status !== 404)) setLoadError(true);
             console.error("Failed to fetch latest inspection data in fetchLatestData (Metering)", e);
           }
           if (isCancelled) return;
@@ -321,6 +331,7 @@ export function SecondaryMeteringReport({
               }
             }
           } catch (err) {
+        if (!isCancelled && ((err as any)?.response?.status !== 404)) setLoadError(true);
             console.warn("Could not fetch secondary metering test by coreId, falling back", err);
           }
           if (transformer.isDummy) {
@@ -345,6 +356,7 @@ export function SecondaryMeteringReport({
               currentRetestHistory = failRes.data.data.retestHistory;
             }
           } catch (e) {
+        if (!isCancelled && ((e as any)?.response?.status !== 404)) setLoadError(true);
             console.error("Failed to fetch latest failed record", e);
           }
           if (isCancelled) return;
@@ -396,7 +408,10 @@ export function SecondaryMeteringReport({
           if (!isCancelled) setTestResults(initialBlankData);
         }
       } catch (err) {
+        if (!isCancelled && ((err as any)?.response?.status !== 404)) setLoadError(true);
         if (!isCancelled) console.error("Failed to load existing metering data", err);
+      } finally {
+        if (!isCancelled) setLoadingResults(false);
       }
     };
 
@@ -405,7 +420,7 @@ export function SecondaryMeteringReport({
     return () => {
       isCancelled = true;
     };
-  }, [transformer.uniqueId, selectedCoreId, coreId, stage, failedStatus, isFailedCore, retestHistory]);
+  }, [transformer.uniqueId, selectedCoreId, coreId, stage, failedStatus, isFailedCore, retestHistory, reload]);
 
   const handleDataChange = (ratioIdx: number, rowIndex: number, field: string, value: string) => {
     if (readOnly) return;
@@ -449,7 +464,7 @@ export function SecondaryMeteringReport({
 
   // --- Machine Link Studio Integration ---
   const handleSecondaryMachineReading = useCallback((payload: MachineReadingPayload) => {
-    if (readOnly) return;
+    if (readOnly || loadingResults || loadError || saving) return;
     const mapped = payload.mappedFields || {};
     if (Object.keys(mapped).length === 0) return;
 
@@ -475,7 +490,7 @@ export function SecondaryMeteringReport({
 
     playCaptureChime('success');
     toast.success(`Metering reading received from ${payload.profileName || 'Machine'}`);
-  }, [readOnly, accuracyClass, dbLimits]);
+  }, [readOnly, loadingResults, loadError, saving, accuracyClass, dbLimits]);
 
   const {
     isConnected: isMachineConnected,
@@ -489,8 +504,10 @@ export function SecondaryMeteringReport({
     onReadingReceived: handleSecondaryMachineReading,
   });
 
+  const markSaved = useSaveBeforeLeave(testResults, () => handleDatabaseSave(false), !readOnly && !loadingResults && !loadError, saving);
   const handleDatabaseSave = async (isApprove: boolean = false) => {
-    if (readOnly) return;
+    if (readOnly) return true;
+    if (loadingResults) return false;
     setSaving(true);
     try {
       const payload = {
@@ -552,8 +569,11 @@ export function SecondaryMeteringReport({
       } else {
         toast.success("Data saved successfully!");
       }
+      markSaved();
+      return true;
     } catch (error) {
       toast.error("Failed to save data.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -665,10 +685,11 @@ export function SecondaryMeteringReport({
     </div>
   );
 
+  if (loadError) return <LoadState error={loadError} onRetry={() => setReload(value => value + 1)} subject="existing test readings" />;
   if (isUnified) {
     return (
-      <div className="ae-section-container print:break-inside-avoid print:mt-6" style={{ pageBreakInside: 'avoid', marginTop: 24 }}>
-        <ReportSectionTitle title={`${(transformer as any).voltageRating || '33'} KV, CT, ${dynamicRatios.join('-')}A, ${displayBurden}VA, METERING`} />
+      <ResponsiveReport editing={!readOnly}><div className="ae-section-container print:break-inside-avoid print:mt-6" style={{ pageBreakInside: 'avoid', marginTop: 24 }}>
+        <ReportSectionTitle title={`${formatVoltage(transformer.voltageRating)}, CT, ${dynamicRatios.join('-')}A, ${displayBurden}VA, METERING`} />
         <div className="mt-2 mb-2">
           <ReportSpecBox
             items={[
@@ -686,31 +707,27 @@ export function SecondaryMeteringReport({
         <MeteringTable
           testResults={testResults}
           onUpdate={handleDataChange}
-          readOnly={readOnly}
+          readOnly={readOnly} loading={loadingResults}
         />
 
         {failModalJSX}
-      </div>
+      </div></ResponsiveReport>
     );
   }
 
   return (
-    <div className="w-full flex flex-col">
-    <div className="w-full overflow-x-auto bg-gray-50 py-4 flex justify-start md:justify-center no-print-scroll">
-      <style>{secondaryReportPrintStyles}</style>
-
-      <div className="print-container w-[210mm] min-w-[210mm] print:w-full print:min-w-0 print:max-w-full secondary-print-page">
-        {!readOnly && (
-          <div className="flex items-center justify-between no-print mb-4 w-full">
+    <ResponsiveReport editing={!readOnly}><div className="w-full flex flex-col">
+      {!readOnly && (
+          <div className="test-report-toolbar no-print">
             <div className="flex items-center gap-2">
               <Button 
                 variant="outline" 
                 size="sm" 
                 onClick={async () => {
-                  if (!readOnly) await handleDatabaseSave(false);
+                  if (!readOnly && !await handleDatabaseSave(false)) return;
                   onBack();
                 }}
-                disabled={saving}
+                disabled={saving || loadingResults}
                 className="gap-2 border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold"
               >
                 <ArrowLeft className="w-4 h-4" /> Back to Testing
@@ -720,10 +737,10 @@ export function SecondaryMeteringReport({
                   variant="outline" 
                   size="sm" 
                   onClick={async () => {
-                    if (!readOnly) await handleDatabaseSave(false);
+                    if (!readOnly && !await handleDatabaseSave(false)) return;
                     onPrev();
                   }}
-                  disabled={saving || !onPrev}
+                  disabled={saving || loadingResults || !onPrev}
                   className="gap-2 border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold disabled:opacity-50"
                 >
                   <ChevronLeft className="w-4 h-4" /> Previous Core
@@ -757,7 +774,7 @@ export function SecondaryMeteringReport({
                 <>
                   <Button
                     onClick={() => handleDatabaseSave(false)}
-                    disabled={saving}
+                    disabled={saving || loadingResults}
                     variant="outline"
                     className="gap-2 border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold"
                   >
@@ -767,7 +784,7 @@ export function SecondaryMeteringReport({
                   {stage === 'secondary' && areAllReadingsFilled() && (
                     <Button
                       onClick={() => handleDatabaseSave(true)}
-                      disabled={saving}
+                      disabled={saving || loadingResults}
                       className="gap-2 bg-green-600 hover:bg-green-700 text-white font-semibold"
                     >
                       <CheckCircle className="w-4 h-4" />
@@ -781,19 +798,23 @@ export function SecondaryMeteringReport({
                   variant="default" 
                   size="sm" 
                   onClick={async () => {
-                    if (!readOnly) await handleDatabaseSave(false);
+                    if (!readOnly && !await handleDatabaseSave(false)) return;
                     onNext();
                   }} 
-                  className="gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-sm transition-all duration-200 hover:scale-105"
+                  disabled={saving || loadingResults}
+                  className="gap-2 bg-[#003a70] hover:bg-[#002a50] text-white font-medium"
                 >
-                  {(stage === 'primary' || stage === 'final') ? 'Next' : 'Next Core'} <ChevronRight className="w-4 h-4" />
+                  {saving ? 'Saving...' : 'Save & Next'} <ChevronRight className="w-4 h-4" />
                 </Button>
               )}
               <Button variant="outline" size="sm" onClick={handlePrint} className="gap-2"><Printer className="w-4 h-4" /> Print</Button>
             </div>
           </div>
         )}
+    <div className="w-full overflow-x-auto bg-gray-50 py-4 flex justify-start md:justify-center no-print-scroll">
+      <style>{secondaryReportPrintStyles}</style>
 
+      <div className="print-container w-[210mm] min-w-[210mm] print:w-full print:min-w-0 print:max-w-full secondary-print-page">
         <div ref={printRef} id="secondary-printable-report" className="report-wrapper secondary-report-wrapper">
           <ReportHeader
             stage={stage}
@@ -808,7 +829,7 @@ export function SecondaryMeteringReport({
             <ReportSectionTitle index={1} title="Testing Record of Current Transformer" />
             <ReportSpecBox
               items={[
-                { label: 'Specification', value: `${transformer.voltageRating || '33'} KV` },
+                { label: 'Specification', value: `${formatVoltage(transformer.voltageRating)}` },
                 { label: 'CT Ratio', value: `${dynamicRatios.join('-')} A` },
                 { label: 'Burden', value: `${displayBurden} VA` },
                 { label: 'Class', value: accuracyClass },
@@ -820,7 +841,7 @@ export function SecondaryMeteringReport({
           <div className="ae-section-container">
             <ReportSectionTitle 
               index={2} 
-              title={`${transformer.voltageRating || '33'} KV , CT , ${dynamicRatios.join('-')}A , ${displayBurden}VA , Metering`} 
+              title={`${formatVoltage(transformer.voltageRating)} , CT , ${dynamicRatios.join('-')}A , ${displayBurden}VA , Metering`}
             />
             {!readOnly && !isFailedSection && stage !== 'final' ? (
               <div className="flex items-center gap-3 bg-white p-3 rounded-lg border border-[#103b63]/20 shadow-sm max-w-md my-3 no-print relative">
@@ -909,7 +930,7 @@ export function SecondaryMeteringReport({
             ) : (
               <CoreInformationBar label="metering core no." value={selectedCoreId.startsWith('M-') ? selectedCoreId : `M-${selectedCoreId}`} />
             )}
-            <MeteringTable testResults={testResults} onUpdate={(ratioIdx, rowIndex, field, value) => handleDataChange(ratioIdx, rowIndex, field, value)} readOnly={readOnly} />
+            <MeteringTable testResults={testResults} onUpdate={(ratioIdx, rowIndex, field, value) => handleDataChange(ratioIdx, rowIndex, field, value)} readOnly={readOnly} loading={loadingResults} />
           </div>
 
           <ReportSignatures testerName={testerName} hideStampAndSignature={true} />
@@ -917,43 +938,6 @@ export function SecondaryMeteringReport({
       </div>
     </div>
 
-      {!readOnly && (
-        <div className="no-print mt-6 mb-8 flex justify-center items-center gap-3">
-          <Button
-            onClick={async () => {
-              await handleDatabaseSave(false);
-              onBack();
-            }}
-            disabled={saving}
-            variant="outline"
-            className="border-slate-300 text-slate-700 hover:bg-slate-100 px-8 py-2.5 font-semibold text-sm shadow-sm gap-2"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back to Testing
-          </Button>
-          <Button
-            onClick={() => handleDatabaseSave(false)}
-            disabled={saving}
-            className="bg-green-600 hover:bg-green-700 text-white px-10 py-2.5 font-semibold text-sm shadow-sm gap-2"
-          >
-            <Save className="w-4 h-4" />
-            {saving ? 'Saving...' : 'Save'}
-          </Button>
-          {onNext && (
-            <Button
-              onClick={async () => {
-                await handleDatabaseSave(false);
-                onNext();
-              }}
-              disabled={saving}
-              className="bg-blue-600 hover:bg-blue-700 text-white px-10 py-2.5 font-semibold text-sm shadow-sm gap-2"
-            >
-              <Save className="w-4 h-4" />
-              {saving ? 'Saving...' : 'Save & Next'}
-            </Button>
-          )}
-        </div>
-      )}
       {/* REPLACE CORE FROM READY STOCK MODAL */}
       {isReplaceModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 no-print">
@@ -1049,17 +1033,18 @@ export function SecondaryMeteringReport({
         </div>
       )}
       {failModalJSX}
-    </div>
+    </div></ResponsiveReport>
   );
 }
 
 interface MeteringTableProps {
+  loading?: boolean;
   testResults: { ratioValue: string; rows: any[] }[];
   onUpdate: (ratioIdx: number, rowIndex: number, field: string, value: string) => void;
   readOnly?: boolean;
 }
 
-function MeteringTable({ testResults, onUpdate, readOnly }: MeteringTableProps) {
+function MeteringTable({ testResults, onUpdate, readOnly, loading = false }: MeteringTableProps) {
   return (
     <div className="w-full">
       <table className="ae-report-table secondary-report-table">
@@ -1095,14 +1080,14 @@ function MeteringTable({ testResults, onUpdate, readOnly }: MeteringTableProps) 
                         {row.r100 !== '' && row.r100 !== null && row.r100 !== undefined ? row.r100 : 'Not recorded'}
                       </div>
                     ) : (
-                      <input
+                      <input aria-label="100% burden ratio error (%)"
                         inputMode="decimal"
                         className={`input-field ${row.r100_r_pass === false ? 'invalid-reading' : ''}`}
                         value={row.r100}
                         onKeyDown={handleTableGridKeyDown}
                         onFocus={handleInputFocus}
                         onChange={(e) => onUpdate(ratioIdx, rowIndex, 'r100', e.target.value.replace(/[^0-9+\-.]/g, ''))}
-                        disabled={readOnly}
+                        disabled={readOnly || loading}
                       />
                     )}
                   </td>
@@ -1115,11 +1100,12 @@ function MeteringTable({ testResults, onUpdate, readOnly }: MeteringTableProps) 
                       <input
                         inputMode="decimal"
                         className={`input-field ${row.r100_p_pass === false ? 'invalid-reading' : ''}`}
+                        aria-label="100% burden phase error (min)"
                         value={row.p100}
                         onKeyDown={handleTableGridKeyDown}
                         onFocus={handleInputFocus}
                         onChange={(e) => onUpdate(ratioIdx, rowIndex, 'p100', e.target.value.replace(/[^0-9+\-.]/g, ''))}
-                        disabled={readOnly}
+                        disabled={readOnly || loading}
                       />
                     )}
                   </td>
@@ -1129,14 +1115,14 @@ function MeteringTable({ testResults, onUpdate, readOnly }: MeteringTableProps) 
                         {row.r25 !== '' && row.r25 !== null && row.r25 !== undefined ? row.r25 : 'Not recorded'}
                       </div>
                     ) : (
-                      <input
+                      <input aria-label="25% burden ratio error (%)"
                         inputMode="decimal"
                         className={`input-field ${row.r25_r_pass === false ? 'invalid-reading' : ''}`}
                         value={row.r25}
                         onKeyDown={handleTableGridKeyDown}
                         onFocus={handleInputFocus}
                         onChange={(e) => onUpdate(ratioIdx, rowIndex, 'r25', e.target.value.replace(/[^0-9+\-.]/g, ''))}
-                        disabled={readOnly}
+                        disabled={readOnly || loading}
                       />
                     )}
                   </td>
@@ -1149,11 +1135,12 @@ function MeteringTable({ testResults, onUpdate, readOnly }: MeteringTableProps) 
                       <input
                         inputMode="decimal"
                         className={`input-field ${row.r25_p_pass === false ? 'invalid-reading' : ''}`}
+                        aria-label="25% burden phase error (min)"
                         value={row.p25}
                         onKeyDown={handleTableGridKeyDown}
                         onFocus={handleInputFocus}
                         onChange={(e) => onUpdate(ratioIdx, rowIndex, 'p25', e.target.value.replace(/[^0-9+\-.]/g, ''))}
-                        disabled={readOnly}
+                        disabled={readOnly || loading}
                       />
                     )}
                   </td>

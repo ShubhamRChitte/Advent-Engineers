@@ -1,3 +1,7 @@
+import { formatDate } from '@/utils/formatDate';
+import { LoadState } from '../common/LoadState';
+import { useRouteState } from '../../utils/useRouteState';
+import { routeTransformer } from '../../utils/routeData';
 import { useState, useEffect } from 'react';
 import { Card } from '../ui/card';
 import { Button } from '../ui/button';
@@ -34,12 +38,13 @@ export function SecondaryReportsList({ onBack }: SecondaryReportsListProps) {
     // Data State
     const [_, setReports] = useState<CompletedTransformer[]>([]);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
     const [groupByJob, setGroupByJob] = useState<Record<string, CompletedTransformer[]>>({});
 
     // UI State
-    const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
-    const [selectedTransformer, setSelectedTransformer] = useState<CompletedTransformer | null>(null);
-    const [searchQuery, setSearchQuery] = useState('');
+    const [selectedJobId, setSelectedJobId] = useRouteState<string | null>("job", null, {clear: ["unit"]});
+    const [selectedTransformer, setSelectedTransformer] = useRouteState<CompletedTransformer | null>("unit", null, {load: routeTransformer, id: value => value?.uniqueId || ""});
+    const [searchQuery, setSearchQuery] = useRouteState("report-search", "", {replace: true});
 
     useEffect(() => {
         fetchReports();
@@ -47,6 +52,7 @@ export function SecondaryReportsList({ onBack }: SecondaryReportsListProps) {
 
     const fetchReports = async () => {
         setLoading(true);
+        setLoadError(false);
         try {
             const response = await axios.get(`/secondary/reports`, {
                 withCredentials: true
@@ -67,12 +73,15 @@ export function SecondaryReportsList({ onBack }: SecondaryReportsListProps) {
             setGroupByJob(grouped);
 
         } catch (error) {
+            setLoadError(true);
             console.error("Error fetching reports:", error);
             // toast.error("Failed to load completed reports.");
         } finally {
             setLoading(false);
         }
     };
+    if (loadError) return <LoadState error={loadError} onRetry={fetchReports} subject="test reports" />;
+
 
     // --- LEVEL 3: REPORT VIEW ---
     if (selectedTransformer) {
@@ -195,7 +204,7 @@ export function SecondaryReportsList({ onBack }: SecondaryReportsListProps) {
                         const dates = transformers
                             .map(t => t.testHistory?.secondary_test?.timestamp ? new Date(t.testHistory.secondary_test.timestamp).getTime() : 0)
                             .filter(d => d > 0);
-                        const lastTestDate = dates.length > 0 ? new Date(Math.max(...dates)).toLocaleDateString() : 'N/A';
+                        const lastTestDate = dates.length > 0 ? formatDate(new Date(Math.max(...dates))) : 'N/A';
 
                         return (
                             <Card

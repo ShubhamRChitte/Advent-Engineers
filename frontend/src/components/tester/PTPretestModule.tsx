@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRouteState } from '../../utils/useRouteState';
+import { routeOrder, routeTransformer } from '../../utils/routeData';
 import { User } from '../../App';
 import { PTAssignedOrders } from './PTAssignedOrders';
 import { PTPretestReport } from './PTPretestReport';
@@ -9,9 +10,9 @@ interface PTPretestModuleProps {
 }
 
 export function PTPretestModule({ user }: PTPretestModuleProps) {
-  const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
-  const [selectedTransformer, setSelectedTransformer] = useState<Transformer | null>(null);
-  const [activeTab, setActiveTab] = useState<'active' | 'completed'>('active');
+  const [selectedOrder, setSelectedOrder] = useRouteState<any | null>("order", null, {load: routeOrder, clear: ["unit", "test-step", "core-number", "core-type", "core-id", "core-class", "core"]});
+  const [selectedTransformer, setSelectedTransformer] = useRouteState<Transformer | null>("unit", null, {load: routeTransformer, id: value => value?.uniqueId || "", clear: ["core", "core-number", "core-type", "core-id", "core-class"]});
+  const [activeTab, setActiveTab] = useRouteState<'active' | 'completed'>("queue-tab", 'active');
 
   const handleStartTesting = (order: any) => {
     setSelectedOrder(order);

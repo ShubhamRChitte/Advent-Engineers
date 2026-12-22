@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { useWorkflowDraft } from '../../utils/useWorkflowDraft';
+import { useRouteState } from '../../utils/useRouteState';
+import { LoadState } from '../common/LoadState';
+import { useState, useRef } from 'react';
 import axios from '@/utils/axiosConfig';
 import { toast } from 'sonner';
 import { useEffect } from 'react';
@@ -6,7 +9,7 @@ import { TransformerListView } from './TransformerListView';
 import { EnhancedOrderForm } from './EnhancedOrderForm';
 import { AssignTestingWorkflow } from './AssignTestingWorkflow';
 import { OrderSummaryView } from './OrderSummaryView';
-import { OrdersListView } from './OrdersListView';
+import { OrdersListViewEnhanced } from './OrdersListViewEnhanced';
 
 type ViewType = 'transformer-list' | 'order-form' | 'assign-testing' | 'order-summary' | 'orders-list';
 
@@ -31,7 +34,7 @@ interface TestAssignment {
 }
 
 export function OrderManagementModule({ isAdmin = false }: { isAdmin?: boolean }) {
-  const [currentView, setCurrentView] = useState<ViewType>('order-form');
+  const [currentView, setCurrentView] = useRouteState<ViewType>("order-step", "order-form");
   const [selectedTransformer, setSelectedTransformer] = useState<any>(null);
   const [allVendors, setAllVendors] = useState<any[]>([]);
 
@@ -52,8 +55,11 @@ export function OrderManagementModule({ isAdmin = false }: { isAdmin?: boolean }
     };
     fetchVendors();
   }, []);
-  const [orderData, setOrderData] = useState<any>(null);
-  const [testAssignments, setTestAssignments] = useState<TestAssignment[]>([]);
+  const [{orderData, testAssignments}, setDraft, draftState] = useWorkflowDraft<{orderData: any; testAssignments: TestAssignment[]}>('new-order', {orderData: null, testAssignments: []});
+  const setOrderData = (data: any) => setDraft(previous => ({...previous, orderData: data}));
+  const setTestAssignments = (assignments: TestAssignment[]) => setDraft(previous => ({...previous, testAssignments: assignments}));
+  const [isSaving, setIsSaving] = useState(false);
+  const savingRef = useRef(false);
 
   const handleOrderTransformer = (transformer: Transformer) => {
     setSelectedTransformer(transformer);
@@ -71,6 +77,9 @@ export function OrderManagementModule({ isAdmin = false }: { isAdmin?: boolean }
   };
 
   const handleSaveOrder = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setIsSaving(true);
     try {
       // 1. Transform Assignments
       // Logic: Iterate assignments by stage, calculate simple ranges for now.
@@ -208,11 +217,14 @@ export function OrderManagementModule({ isAdmin = false }: { isAdmin?: boolean }
       const errMsg = error.response?.data?.error || error.response?.data?.message || "Failed to save order";
       const errDetails = error.response?.data?.details ? JSON.stringify(error.response.data.details) : "";
       toast.error(`${errMsg} ${errDetails}`);
+    } finally {
+      savingRef.current = false;
+      setIsSaving(false);
     }
   };
 
   const handleBackToList = () => {
-    setCurrentView('transformer-list');
+    setCurrentView('orders-list');
     setSelectedTransformer(null);
   };
 
@@ -220,47 +232,56 @@ export function OrderManagementModule({ isAdmin = false }: { isAdmin?: boolean }
     setCurrentView('order-form');
   };
 
+  if (draftState.loading) return <LoadState loading subject="order draft" />;
+  const draftFeedback = draftState.error && <div role="alert" className="mb-4 p-3 border rounded">Draft recovery is unavailable on this device. Keep this page open until the order is saved. <button type="button" onClick={draftState.retry}>Retry draft save</button></div>;
+
   // Order Form View (Direct Entry)
   if (currentView === 'order-form') {
-    return (
+    return (<>{draftFeedback}
       <EnhancedOrderForm
         transformer={selectedTransformer}
         allVendors={allVendors}
         onSubmit={handleSubmitOrder}
         onBack={handleBackToList}
         isEntryOperator={!isAdmin}
+        initialData={orderData}
       />
-    );
+    </>);
   }
 
   // Assign Testing View
   if (currentView === 'assign-testing' && orderData) {
-    return (
+    return (<>{draftFeedback}
       <AssignTestingWorkflow
         orderData={orderData}
+        initialAssignments={testAssignments}
+        onDraftChange={setTestAssignments}
         onComplete={handleCompleteAssignment}
         onBack={handleBackToOrderForm}
       />
-    );
+    </>);
   }
 
   // Order Summary View
   if (currentView === 'order-summary' && orderData && testAssignments.length > 0) {
-    return (
+    return (<>{draftFeedback}
       <OrderSummaryView
         orderData={orderData}
         testAssignments={testAssignments}
         onSaveOrder={handleSaveOrder}
+        isSaving={isSaving}
+        onBack={() => setCurrentView('assign-testing')}
+        onEditDetails={handleBackToOrderForm}
         allVendors={allVendors}
       />
-    );
+    </>);
   }
 
   // Orders List View
   if (currentView === 'orders-list') {
-    return <OrdersListView />;
+    return <OrdersListViewEnhanced userRole={isAdmin ? "admin" : "entry-operator"} />;
   }
 
   // Fallback / Default
-  return <OrdersListView />;
+  return <OrdersListViewEnhanced userRole={isAdmin ? "admin" : "entry-operator"} />;
 }

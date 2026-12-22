@@ -39,7 +39,7 @@ export function AdminSidebar({ activeView, setActiveView }: AdminSidebarProps) {
             withCredentials: true,
             headers: { 'Authorization': token ? `Bearer ${token}` : '' }
           }),
-          axios.get(`/failed-transformers/count`, { 
+          axios.get(`/failed-transformers/count?stage=SECONDARY_TESTING,PRIMARY_TESTING,FINAL_TESTING,PT_TESTING,PT_PRETEST_TESTING,pt_pretest_testING,FIELD_RETURN`, {
             withCredentials: true,
             headers: { 'Authorization': token ? `Bearer ${token}` : '' }
           })
@@ -166,6 +166,7 @@ export function AdminSidebar({ activeView, setActiveView }: AdminSidebarProps) {
                 <button
                   aria-label={menuNode.label}
                   title={menuNode.label}
+                  aria-expanded={!!isExpanded}
                   onClick={() => toggleGroup(menuNode.label)}
                   className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors group ${
                     isAnyChildActive ? 'text-[#003a70] bg-slate-50' : 'text-gray-700 hover:bg-slate-50'

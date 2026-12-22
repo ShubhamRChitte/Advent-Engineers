@@ -1,3 +1,5 @@
+import { useRouteState } from '../../utils/useRouteState';
+import { formatVoltage } from '@/utils/formatVoltage';
 import { useState, useEffect } from 'react';
 import axios from '@/utils/axiosConfig';
 import { Card } from '../ui/card';
@@ -76,7 +78,7 @@ interface OrderDetailViewProps {
 }
 
 export function OrderDetailView({ order, onBack }: OrderDetailViewProps) {
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useRouteState("unit-search", "", {replace:true});
   const isPT = order.transformerType === 'PT';
 
   // Generate transformer units based on quantity
@@ -440,7 +442,7 @@ export function OrderDetailView({ order, onBack }: OrderDetailViewProps) {
                 <div className="space-y-4">
                   <div>
                     <p className="text-xs text-gray-500 uppercase tracking-wider font-semibold">System Voltage</p>
-                    <p className="font-medium">{(order.voltageRating || order.nominalSystemVoltage) ? `${order.voltageRating || order.nominalSystemVoltage}kV` : 'N/A'}</p>
+                    <p className="font-medium">{(order.voltageRating || order.nominalSystemVoltage) ? `${formatVoltage(order.voltageRating || order.nominalSystemVoltage)}` : 'N/A'}</p>
                   </div>
                   <div>
                     <p className="text-xs text-gray-500 uppercase tracking-wider font-semibold">Total Burden</p>

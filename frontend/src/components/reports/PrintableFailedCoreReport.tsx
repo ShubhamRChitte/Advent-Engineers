@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import adventLogo from '../../assets/advent_logo.jpg';
 import { FailedCore } from '../testing/CoreTestingForm';
 import '../../styles/report.css';
@@ -9,7 +10,7 @@ export interface PrintableFailedCoreReportProps {
 export function PrintableFailedCoreReport({ data }: PrintableFailedCoreReportProps) {
     if (!data || data.length === 0) return null;
 
-    const today = new Date().toLocaleDateString('en-GB');
+    const today = formatDate(new Date());
     const reportDate = today;
 
     // Derive a document ID from the first job ID in the data
@@ -111,9 +112,9 @@ export function PrintableFailedCoreReport({ data }: PrintableFailedCoreReportPro
                                 <tr key={i}>
                                     <td className="fcr-col-date">
                                         {item.failedAt
-                                            ? new Date(item.failedAt).toLocaleDateString('en-GB')
+                                            ? formatDate(new Date(item.failedAt))
                                             : item.createdAt
-                                                ? new Date(item.createdAt).toLocaleDateString('en-GB')
+                                                ? formatDate(new Date(item.createdAt))
                                                 : '-'}
                                     </td>
                                     <td className="fcr-col-vendor">

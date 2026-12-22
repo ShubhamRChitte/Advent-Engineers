@@ -1,7 +1,7 @@
 ﻿const { spawn, spawnSync } = require('child_process');
 const path = require('path');
 const cwd = path.join(__dirname, '../../frontend');
-const env = { ...process.env, VITE_API_URL: 'http://localhost:5099/api', VITE_SOCKET_URL: 'http://localhost:5099' };
+const env = { ...process.env, VITE_API_URL: 'http://localhost:5099/api', VITE_SOCKET_URL: 'http://localhost:5099', VITE_MACHINE_BRIDGE_ENABLED: process.env.VITE_MACHINE_BRIDGE_ENABLED || 'false' };
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const options = { cwd, env, stdio: 'inherit', shell: process.platform === 'win32' };
 const build = spawnSync(npm, ['run', 'build'], options);

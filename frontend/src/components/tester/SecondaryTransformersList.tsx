@@ -1,3 +1,5 @@
+import { formatDate } from '@/utils/formatDate';
+import { formatVoltage } from '@/utils/formatVoltage';
 import { useState, useEffect } from 'react';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
@@ -388,7 +390,7 @@ export function SecondaryTransformersList({ order, onStartTest, onBack, onRefres
             return primary !== 'N/A' ? `${primary}/1` : 'N/A';
           })(),
           voltageClass: (order.voltageRating || order.nominalSystemVoltage) 
-            ? `${order.voltageRating || order.nominalSystemVoltage}kV` 
+            ? `${formatVoltage(order.voltageRating || order.nominalSystemVoltage)}`
             : 'N/A',
           cores: coresList,
           status: status,
@@ -479,7 +481,7 @@ export function SecondaryTransformersList({ order, onStartTest, onBack, onRefres
           <div>
             <p className="text-sm text-gray-500">Order Date</p>
             <p className="font-medium mt-1">
-              {order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-GB') : 'N/A'}
+              {order.createdAt ? formatDate(new Date(order.createdAt)) : 'N/A'}
             </p>
           </div>
         </div>

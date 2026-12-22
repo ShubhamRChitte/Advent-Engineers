@@ -1,3 +1,4 @@
+import { formatDateTime as formatOperationalDateTime } from '@/utils/formatDate';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import axios from '@/utils/axiosConfig';
 import { Clock, AlertTriangle, Users, Briefcase, List, RefreshCw, Filter, Search } from 'lucide-react';
@@ -22,7 +23,7 @@ function formatMs(ms: number): string {
 
 function formatDateTime(d: string | Date): string {
   if (!d) return '—';
-  return new Date(d).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' });
+  return formatOperationalDateTime(new Date(d));
 }
 
 function stageLabel(stage: string): string {

@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/utils/formatDate';
 import { useRef } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import { Button } from '../ui/button';
@@ -159,7 +160,7 @@ export function CoreLabelsPrint({ cores, order, coreType, onBack }: CoreLabelsPr
           <div className="mt-8 pt-4 border-t-2 border-gray-300 text-center text-xs text-gray-600 print:mt-6">
             <p className="font-medium">These cores have successfully passed all testing requirements</p>
             <p className="mt-1">Stick these labels on corresponding transformers for identification</p>
-            <p className="mt-2 text-gray-500">Printed: {new Date().toLocaleString('en-IN')}</p>
+            <p className="mt-2 text-gray-500">Printed: {formatDateTime(new Date())}</p>
           </div>
         </div>
       </div>

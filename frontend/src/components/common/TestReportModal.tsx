@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
 import { SecondaryReportView } from "../tester/SecondaryReportView";
 import { Card } from "../ui/card";
@@ -150,7 +151,7 @@ export function TestReportModal({ isOpen, onClose, transformer, order, testType 
                                             <div>
                                                 <span className="font-semibold text-sm">Core #{reading.internalCoreNo}</span>
                                                 <div className="text-xs text-gray-500">Vendor: {reading.vendorCoreNo}</div>
-                                                <div className="text-xs text-gray-400">{new Date(reading.date).toLocaleDateString()}</div>
+                                                <div className="text-xs text-gray-400">{formatDate(new Date(reading.date))}</div>
                                             </div>
                                             <span className={`px-2 py-0.5 rounded text-xs font-bold ${reading.result === 'P' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
                                                 {reading.result === 'P' ? 'PASS' : 'FAIL'}
@@ -188,7 +189,7 @@ export function TestReportModal({ isOpen, onClose, transformer, order, testType 
                                             <div>
                                                 <span className="font-semibold text-sm">Core #{reading.internalCoreNo}</span>
                                                 <div className="text-xs text-gray-500">Vendor: {reading.vendorCoreNo}</div>
-                                                <div className="text-xs text-gray-400">{new Date(reading.date).toLocaleDateString()}</div>
+                                                <div className="text-xs text-gray-400">{formatDate(new Date(reading.date))}</div>
                                             </div>
                                             <span className={`px-2 py-0.5 rounded text-xs font-bold ${reading.result === 'P' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
                                                 {reading.result === 'P' ? 'PASS' : 'FAIL'}
@@ -218,7 +219,7 @@ export function TestReportModal({ isOpen, onClose, transformer, order, testType 
                                             <div>
                                                 <span className="font-semibold text-sm">Core #{reading.internalCoreNo}</span>
                                                 <div className="text-xs text-gray-500">Vendor: {reading.vendorCoreNo}</div>
-                                                <div className="text-xs text-gray-400">{new Date(reading.date).toLocaleDateString()}</div>
+                                                <div className="text-xs text-gray-400">{formatDate(new Date(reading.date))}</div>
                                             </div>
                                             <span className={`px-2 py-0.5 rounded text-xs font-bold ${reading.result === 'P' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
                                                 {reading.result === 'P' ? 'PASS' : 'FAIL'}

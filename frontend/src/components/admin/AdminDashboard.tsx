@@ -1,3 +1,6 @@
+import { formatTime as formatOperationalTime } from '@/utils/formatDate';
+import { formatDate } from '@/utils/formatDate';
+import { openQueue } from '../../utils/useRouteState';
 import { useState } from 'react';
 import useSWR from 'swr';
 import { Card } from '../ui/card';
@@ -23,14 +26,14 @@ const fetcher = (url: string) => axios.get(url).then((res) => res.data);
 export function AdminDashboard({ setActiveView }: AdminDashboardProps) {
   const [trendTimeframe, setTrendTimeframe] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const isNarrowViewport = useIsNarrowViewport();
-  const { data, error, isLoading } = useSWR(
+  const { data, error, isLoading, mutate } = useSWR(
     `/dashboard/stats`,
     fetcher
   );
 
   const formatTime = (dateString: string) => {
     const date = new Date(dateString);
-    return date.toLocaleDateString() + ' ' + date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return formatDate(date) + ' ' + formatOperationalTime(date);
   };
 
   if (isLoading || (!data && !error)) {
@@ -57,6 +60,8 @@ export function AdminDashboard({ setActiveView }: AdminDashboardProps) {
     );
   }
 
+  if (error) return <div role="alert">Unable to load dashboard data. <Button variant="outline" onClick={() => mutate()}>Retry</Button></div>;
+
   const stats = data?.stats || [];
   const wipData = data?.wipData || [];
   const testerData = data?.testerData || [];
@@ -82,7 +87,7 @@ export function AdminDashboard({ setActiveView }: AdminDashboardProps) {
           const Icon = ICON_MAP[stat.icon] || AlertCircle;
 
           return (
-            <Card key={stat.label} className="p-6">
+            <Card key={stat.label} className="p-6" onClick={() => stat.label === "Total Employees" ? openQueue("employees") : openQueue("view-orders", {"order-status": "active"})}>
               <div className="flex items-start justify-between">
                 <div>
                   <p className="text-sm text-gray-500">{stat.label}</p>
@@ -101,7 +106,7 @@ export function AdminDashboard({ setActiveView }: AdminDashboardProps) {
       {/* Quick Actions */}
       {setActiveView && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <Card className="p-6 bg-gradient-to-br from-[#003a70] to-[#005a9c] border-2 border-[#003a70] hover:shadow-lg transition-shadow cursor-pointer" onClick={() => setActiveView('add-order')}>
+          <Card className="p-6 bg-gradient-to-br from-[#003a70] to-[#005a9c] border-2 border-[#003a70] hover:shadow-lg transition-shadow cursor-pointer" role="button" tabIndex={0} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActiveView("add-order"); } }} onClick={() => setActiveView("add-order")}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-4">
                 <div className="w-14 h-14 bg-white/20 rounded-full flex items-center justify-center">
@@ -116,7 +121,7 @@ export function AdminDashboard({ setActiveView }: AdminDashboardProps) {
             </div>
           </Card>
 
-          <Card className="p-6 bg-gradient-to-br from-purple-50 to-purple-100 border-2 border-purple-300 hover:shadow-lg transition-shadow cursor-pointer" onClick={() => setActiveView('view-orders')}>
+          <Card className="p-6 bg-gradient-to-br from-purple-50 to-purple-100 border-2 border-purple-300 hover:shadow-lg transition-shadow cursor-pointer" role="button" tabIndex={0} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActiveView("view-orders"); } }} onClick={() => setActiveView("view-orders")}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-4">
                 <div className="w-14 h-14 bg-purple-500 rounded-full flex items-center justify-center">
@@ -138,7 +143,7 @@ export function AdminDashboard({ setActiveView }: AdminDashboardProps) {
         {/* 1. Active WIP by Stage */}
         <Card className="app-dashboard-chart-card min-w-0 p-6">
           <h3 className="text-lg font-bold mb-4 text-gray-800">Weekly Active Work-in-Progress (WIP) by Stage</h3>
-          <ResponsiveContainer width="100%" height={wipChartHeight}>
+          {!wipData.some((row: any) => row.count > 0) ? <div className="flex items-center justify-center text-gray-500 text-sm" style={{ height: wipChartHeight }}>No active units at this stage.</div> : (<ResponsiveContainer width="100%" height={wipChartHeight}>
             <BarChart
               layout="vertical"
               data={wipData}
@@ -159,13 +164,13 @@ export function AdminDashboard({ setActiveView }: AdminDashboardProps) {
               />
               <Bar dataKey="count" fill="#003a70" radius={[0, 4, 4, 0]} name="Active Units" />
             </BarChart>
-          </ResponsiveContainer>
+          </ResponsiveContainer>)}
         </Card>
 
         {/* 2. Tester Performance */}
         <Card className="app-dashboard-chart-card min-w-0 p-6">
           <h3 className="text-lg font-bold mb-4 text-gray-800">Top Testing Engineer Performance</h3>
-          <ResponsiveContainer width="100%" height={testerChartHeight}>
+          {!testerData.some((row: any) => row.unitsTested > 0) ? <div className="flex items-center justify-center text-gray-500 text-sm" style={{ height: testerChartHeight }}>No completed tests to show yet.</div> : (<ResponsiveContainer width="100%" height={testerChartHeight}>
             <BarChart
               layout="vertical"
               data={testerData}
@@ -199,7 +204,7 @@ export function AdminDashboard({ setActiveView }: AdminDashboardProps) {
               />
               <Bar dataKey="unitsTested" fill="#8b5cf6" radius={[0, 4, 4, 0]} name="Units Tested" />
             </BarChart>
-          </ResponsiveContainer>
+          </ResponsiveContainer>)}
         </Card>
       </div>
 
@@ -227,7 +232,7 @@ export function AdminDashboard({ setActiveView }: AdminDashboardProps) {
           </div>
         </div>
 
-        <ResponsiveContainer width="100%" height={isNarrowViewport ? 280 : 320}>
+        {!trendData.some((row: any) => row.ct > 0 || row.pt > 0) ? <div className="flex items-center justify-center text-gray-500 text-sm" style={{ height: isNarrowViewport ? 280 : 320 }}>No completed units in this period.</div> : (<ResponsiveContainer width="100%" height={isNarrowViewport ? 280 : 320}>
           <LineChart data={trendData} margin={{ left: isNarrowViewport ? -18 : 0, right: 8 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
             <XAxis
@@ -245,7 +250,7 @@ export function AdminDashboard({ setActiveView }: AdminDashboardProps) {
             <Line type="monotone" dataKey="ct" stroke="#3b82f6" strokeWidth={3} name="CT Completed Units" activeDot={{ r: 6 }} />
             <Line type="monotone" dataKey="pt" stroke="#ec4899" strokeWidth={3} name="PT Completed Units" activeDot={{ r: 6 }} />
           </LineChart>
-        </ResponsiveContainer>
+        </ResponsiveContainer>)}
       </Card>
 
 

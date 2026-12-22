@@ -1,3 +1,5 @@
+import { formatDateTime } from '@/utils/formatDate';
+import { openQueue } from '../../utils/useRouteState';
 import { Card } from '../ui/card';
 import { ClipboardCheck, Activity, Clock, CheckCircle2 } from 'lucide-react';
 import { Skeleton } from '../ui/skeleton';
@@ -26,7 +28,7 @@ export function PTPretestDashboard({ setActiveView, stats, recentActivity, loadi
               <span className={`text-xs px-2 py-1 rounded-full ${act.status === 'Completed' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'}`}>
                 {act.status}
               </span>
-              <p className="text-[10px] text-gray-400 mt-1">{new Date(act.time).toLocaleString()}</p>
+              <p className="text-[10px] text-gray-400 mt-1">{formatDateTime(new Date(act.time))}</p>
             </div>
           </div>
         ))}
@@ -38,7 +40,7 @@ export function PTPretestDashboard({ setActiveView, stats, recentActivity, loadi
     <div className="space-y-6">
       <div>
         <h2 className="text-2xl font-bold text-gray-800">PT Pretesting Dashboard</h2>
-        <p className="text-gray-500 mt-1">Manage PT Pretesting for assigned transformers</p>
+        <p className="text-gray-500 mt-1">Manage PT Pretesting for assigned transformers. Counts show your assigned units; completions use the current IST month. Queues include all-time history.</p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -48,7 +50,7 @@ export function PTPretestDashboard({ setActiveView, stats, recentActivity, loadi
           <p className="text-gray-500 text-xs mt-1.5">View and perform testing on assigned PT orders</p>
         </Card>
 
-        <Card className="p-4 bg-white border-l-4 border-l-blue-500 shadow-sm">
+        <Card className="p-4 bg-white border-l-4 border-l-blue-500 shadow-sm" onClick={() => openQueue("testing", {"queue-tab": "active"})}>
           <Activity className="w-8 h-8 text-blue-500 mb-3" />
           <h3 className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Active Units</h3>
           {loading ? <Skeleton className="h-8 w-16 mt-0.5" /> : <p className="text-2xl font-bold text-gray-900 mt-0.5">{stats.activeTests}</p>}
@@ -58,9 +60,9 @@ export function PTPretestDashboard({ setActiveView, stats, recentActivity, loadi
           </div>
         </Card>
 
-        <Card className="p-4 bg-white border-l-4 border-l-green-500 shadow-sm">
+        <Card className="p-4 bg-white border-l-4 border-l-green-500 shadow-sm" onClick={() => openQueue("testing", {"queue-tab": "completed"})}>
           <CheckCircle2 className="w-8 h-8 text-green-500 mb-3" />
-          <h3 className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Units Completed</h3>
+          <h3 className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Units Completed (Month)</h3>
           {loading ? <Skeleton className="h-8 w-16 mt-0.5" /> : <p className="text-2xl font-bold text-gray-900 mt-0.5">{stats.completedTests}</p>}
           <div className="flex items-center mt-2 text-[11px] text-green-600">
             <Activity className="w-3 h-3 mr-1" />

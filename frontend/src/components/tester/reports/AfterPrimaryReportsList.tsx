@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import React, { useState, useEffect } from 'react';
 import { Card } from '../../ui/card';
 import { Button } from '../../ui/button';
@@ -153,7 +154,7 @@ export function AfterPrimaryReportsList() {
                         const dates = transformers
                             .map(t => t.testHistory?.primary_test?.timestamp ? new Date(t.testHistory.primary_test.timestamp).getTime() : 0)
                             .filter(d => d > 0);
-                        const lastTestDate = dates.length > 0 ? new Date(Math.max(...dates)).toLocaleDateString() : 'N/A';
+                        const lastTestDate = dates.length > 0 ? formatDate(new Date(Math.max(...dates))) : 'N/A';
 
                         return (
                             <Card

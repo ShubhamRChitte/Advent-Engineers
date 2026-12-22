@@ -1,11 +1,11 @@
 {
   "name": "backend",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "main": "main.js",
   "scripts": {
     "start": "node index.js",
     "start-desktop": "electron .",
-    "build-exe": "electron-builder --win",
+    "build-exe": "node scripts/prepareDesktop.cjs && electron-builder --win",
     "dev": "nodemon index.js",
     "test": "node tests/helpers/runVitestWithReport.js",
     "test:watch": "vitest"
@@ -22,14 +22,25 @@
       "output": "desktop-dist"
     },
     "files": [
-      "**/*",
+      "main.js",
+      "index.js",
+      "package.json",
       ".env",
+      "assets/**/*",
+      "config/**/*",
+      "controllers/**/*",
+      "cron/**/*",
+      "middlewares/**/*",
+      "models/**/*",
+      "routes/**/*",
+      "schema/**/*",
+      "services/**/*",
+      "utils/**/*",
       "frontend-build/**/*",
-      "!tests/**",
-      "!.cache/**",
-      "!vitest.config.js",
-      "!debug_api_log.txt",
-      "!error_log.txt"
+      "!**/*.map",
+      "!**/*.log",
+      "!**/*_log.txt",
+      "!**/{tests,__tests__,test-results,playwright-report,reports,coverage,.cache}/**/*"
     ],
     "asar": true,
     "publish": [

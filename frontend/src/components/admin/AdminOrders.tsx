@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Eye, Download } from 'lucide-react';
@@ -134,7 +135,7 @@ export function AdminOrders() {
                     </Badge>
                   </td>
                   <td className="py-4">{order.assignedTo}</td>
-                  <td className="py-4">{new Date(order.createdDate).toLocaleDateString()}</td>
+                  <td className="py-4">{formatDate(new Date(order.createdDate))}</td>
                   <td className="py-4">
                     <div className="flex items-center justify-end gap-2">
                       <Button variant="ghost" size="sm">

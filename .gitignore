@@ -1,11 +1,38 @@
+# Dependencies and generated builds
 node_modules/
-.env
 dist/
 build/
 temp/
 desktop-dist/
 frontend-build/
 .cache/
+coverage/
+*.tsbuildinfo
+
+# Local configuration and secrets; sanitized templates are safe to track
+.env
+.env.*
+!.env.example
+!.env.sample
+*.pem
+*.key
+
+# Generated reports and test artifacts (keep report source components)
+/reports/
+/Backend/reports/
+/frontend/reports/
 test-results/
 playwright-report/
-reports/
+blob-report/
+logs/
+*.log
+*_log.txt
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Local-only machine bridge and editor/OS files
+/machine-bridge/
+/.agents/
+.DS_Store
+Thumbs.db

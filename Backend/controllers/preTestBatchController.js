@@ -1,3 +1,4 @@
+const { applyBatchConfig, revalidateBatch } = require('../utils/batchValidation');
 const { PreTestBatchModel } = require("../models/PreTestBatchModel");
 const { MeteringCoreTestModel } = require("../models/MeteringCoreTestModel");
 const { ProtectionCoreTestModel } = require("../models/ProtectionCoreTestModel");
@@ -143,8 +144,8 @@ exports.updateBatchStatus = async (req, res) => {
     if (!batch) return res.status(404).json({ message: "Batch not found" });
 
     if (status) batch.status = status;
-    if (testSetup) batch.testSetup = testSetup;
-    if (testLimits) batch.testLimits = testLimits;
+    applyBatchConfig(batch, testSetup, testLimits);
+    if (req.body.revalidate === true) revalidateBatch(batch);
     
     if (readings) {
       // Merge incoming tested readings with existing skeleton/untested readings by internalCoreNo
@@ -268,8 +269,7 @@ exports.saveBatchReading = async (req, res) => {
         batch.status = "IN_PROGRESS";
       }
 
-      if (testSetup) batch.testSetup = testSetup;
-      if (testLimits) batch.testLimits = testLimits;
+      applyBatchConfig(batch, testSetup, testLimits);
 
       // Find if reading already exists (by internalCoreNo)
       const existingIndex = batch.readings.findIndex(r => String(r.internalCoreNo) === String(reading.internalCoreNo));
@@ -385,6 +385,8 @@ exports.approveBatch = async (req, res) => {
     const batch = await PreTestBatchModel.findOne({ batchId });
 
     if (!batch) return res.status(404).json({ message: "Batch not found" });
+
+    if (batch.requiresRevalidation) return res.status(400).json({ message: "Configuration changed. Revalidate existing readings before approval." });
 
     if (batch.readings.length < batch.numberOfCores) {
       return res.status(400).json({ message: "All cores must be tested before approval." });

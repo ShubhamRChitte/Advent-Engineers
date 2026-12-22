@@ -1,3 +1,6 @@
+import { formatDate } from '@/utils/formatDate';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem } from '../ui/dropdown-menu';
+import { useColumnVisibility } from '../../utils/useColumnVisibility';
 import { useState, useEffect } from 'react';
 import { Card } from '../ui/card';
 import { Button } from '../ui/button';
@@ -37,6 +40,8 @@ export function FailedCoresManager({ failedCores, onBack, showBackButton = false
   const [searchTerm, setSearchTerm] = useState('');
   const [localCores, setLocalCores] = useState<FailedCore[]>([]);
   const [selectedCores, setSelectedCores] = useState<string[]>([]);
+  const [returning, setReturning] = useState(false);
+  const [bulkError, setBulkError] = useState('');
   
   // Return Form Modal State
   const [showReturnModal, setShowReturnModal] = useState(false);
@@ -51,14 +56,14 @@ export function FailedCoresManager({ failedCores, onBack, showBackButton = false
   } | null>(null);
 
   // Column Visibility State
-  const [visibleColumns, setVisibleColumns] = useState({
+  const [visibleColumns, setVisibleColumns] = useColumnVisibility('failed-core-columns', {
     orderId: false,
     jobId: true,
     client: false,
     coreType: true,
     vendorNo: false,
     failureStage: true,
-    failureReason: false,
+    failureReason: true,
     testValues: false,
     status: true
   });
@@ -83,28 +88,12 @@ export function FailedCoresManager({ failedCores, onBack, showBackButton = false
     return (
       <tr className="bg-white">
         <th colSpan={colSpan} className="px-4 py-3 font-normal text-left bg-white border-b border-gray-100">
-          <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar">
-            <span className="text-sm font-semibold text-gray-500 mr-2 whitespace-nowrap">Visible Columns:</span>
-            
-            <div className="px-3 py-1.5 rounded-full text-xs font-medium bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed select-none whitespace-nowrap">Date</div>
-            <div className="px-3 py-1.5 rounded-full text-xs font-medium bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed select-none whitespace-nowrap">Internal Core No</div>
-            
-            {availableColumns.map((colId) => (
-              <button
-                key={colId}
-                onClick={() => toggleColumn(colId)}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors whitespace-nowrap ${
-                  visibleColumns[colId]
-                    ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
-                    : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
-                }`}
-              >
-                {columnLabels[colId]}
-              </button>
-            ))}
-            
-            <div className="px-3 py-1.5 rounded-full text-xs font-medium bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed select-none whitespace-nowrap">Actions</div>
-          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button variant="outline" size="sm">Columns</Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              {availableColumns.map(colId => <DropdownMenuCheckboxItem key={colId} checked={visibleColumns[colId]} onSelect={event => event.preventDefault()} onCheckedChange={() => toggleColumn(colId)}>{columnLabels[colId]}</DropdownMenuCheckboxItem>)}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </th>
       </tr>
     );
@@ -175,7 +164,7 @@ export function FailedCoresManager({ failedCores, onBack, showBackButton = false
   };
 
   const handlePrint = () => {
-    const reportDate = new Date().toLocaleDateString('en-GB');
+    const reportDate = formatDate(new Date());
     const firstJobId = localCores[0]?.jobId || '';
     const jobSuffix = firstJobId.split('-').pop() || '000';
     const docId = `AE-FCR-${new Date().getFullYear()}-${jobSuffix}`;
@@ -189,9 +178,9 @@ export function FailedCoresManager({ failedCores, onBack, showBackButton = false
 
     const rows = localCores.map((item, i) => {
       const date = item.failedAt
-        ? new Date(item.failedAt).toLocaleDateString('en-GB')
+        ? formatDate(new Date(item.failedAt))
         : item.createdAt
-          ? new Date(item.createdAt).toLocaleDateString('en-GB')
+          ? formatDate(new Date(item.createdAt))
           : '-';
       const vendor = item.vendorCoreNo || item.coreVendorNo || 'NOT-RECORDED-YET';
       return `
@@ -358,20 +347,22 @@ export function FailedCoresManager({ failedCores, onBack, showBackButton = false
   };
 
   const handleBulkReturn = async () => {
-    if (selectedCores.length === 0) return;
+    if (!selectedCores.length || returning) return;
+    setBulkError("");
     if (!window.confirm(`Are you sure you want to return ${selectedCores.length} selected cores?`)) return;
 
+    setReturning(true);
     try {
       const res = await axios.post(`/failed-cores/bulk-return`, { coreIds: selectedCores }, { withCredentials: true });
       if (res.data.success) {
-        alert(res.data.message);
+        toast.success(res.data.message || "Selected cores marked as returned.");
         setLocalCores(prev => prev.map(c => c._id && selectedCores.includes(c._id) ? { ...c, status: "RETURNED" } : c));
         setSelectedCores([]);
         if (onRefresh) onRefresh();
       }
     } catch (err: any) {
-      alert("Failed to perform bulk return");
-    }
+      setBulkError(err.response?.data?.message || "Bulk return failed. The selection is retained; retry when ready.");
+    } finally { setReturning(false); }
   };
 
   const handleUndoReturn = async (coreId?: string) => {
@@ -501,6 +492,7 @@ export function FailedCoresManager({ failedCores, onBack, showBackButton = false
         </div>
       </Card>
 
+      {bulkError && <p role="alert" className="text-red-700">{bulkError}</p>}
       {/* Bulk Actions */}
       {selectedCores.length > 0 && (
         <div className="bg-red-50 p-3 rounded-md flex items-center justify-between border border-red-200">
@@ -512,12 +504,12 @@ export function FailedCoresManager({ failedCores, onBack, showBackButton = false
                    handleOpenReturnModal('Multiple Vendors', cores);
                 }} 
                 size="sm" 
-                className="bg-red-600 hover:bg-red-700 text-white"
+                className="bg-[#003a70] hover:bg-[#002a50] text-white"
             >
               Generate Return Form
             </Button>
-            <Button onClick={handleBulkReturn} size="sm" variant="outline" className="border-red-300 text-red-600 hover:bg-red-50">
-              Bulk Mark as Returned
+            <Button onClick={handleBulkReturn} disabled={returning} size="sm" variant="outline" className="border-red-300 text-red-600 hover:bg-red-50">
+              {returning ? "Returning..." : "Bulk Mark as Returned"}
             </Button>
           </div>
         </div>
@@ -589,7 +581,7 @@ export function FailedCoresManager({ failedCores, onBack, showBackButton = false
                           />
                         )}
                       </td>
-                      <td className="p-2 whitespace-nowrap">{core.failedAt ? new Date(core.failedAt).toLocaleDateString('en-GB') : (core.createdAt ? new Date(core.createdAt).toLocaleDateString('en-GB') : '-')}</td>
+                      <td className="p-2 whitespace-nowrap">{core.failedAt ? formatDate(new Date(core.failedAt)) : (core.createdAt ? formatDate(new Date(core.createdAt)) : '-')}</td>
                       {visibleColumns.orderId && <td className="p-2 font-mono text-xs">{String(core.orderId || '')}</td>}
                       {visibleColumns.jobId && <td className="p-2 font-mono text-xs">{String(core.jobId || '')}</td>}
                       {visibleColumns.client && <td className="p-2 whitespace-nowrap">{String(core.clientName || '')}</td>}
@@ -740,7 +732,7 @@ export function FailedCoresManager({ failedCores, onBack, showBackButton = false
                                 />
                               )}
                             </td>
-                            <td className="p-2 whitespace-nowrap">{core.failedAt ? new Date(core.failedAt).toLocaleDateString('en-GB') : (core.createdAt ? new Date(core.createdAt).toLocaleDateString('en-GB') : '-')}</td>
+                            <td className="p-2 whitespace-nowrap">{core.failedAt ? formatDate(new Date(core.failedAt)) : (core.createdAt ? formatDate(new Date(core.createdAt)) : '-')}</td>
                             {visibleColumns.orderId && <td className="p-2 font-mono text-xs">{String(core.orderId || '')}</td>}
                             {visibleColumns.jobId && <td className="p-2 font-mono text-xs">{String(core.jobId || '')}</td>}
                             {visibleColumns.client && <td className="p-2 whitespace-nowrap">{String(core.clientName || '')}</td>}
@@ -884,7 +876,7 @@ export function FailedCoresManager({ failedCores, onBack, showBackButton = false
                                 />
                               )}
                             </td>
-                            <td className="p-2 whitespace-nowrap">{core.failedAt ? new Date(core.failedAt).toLocaleDateString('en-GB') : (core.createdAt ? new Date(core.createdAt).toLocaleDateString('en-GB') : '-')}</td>
+                            <td className="p-2 whitespace-nowrap">{core.failedAt ? formatDate(new Date(core.failedAt)) : (core.createdAt ? formatDate(new Date(core.createdAt)) : '-')}</td>
                             {visibleColumns.coreType && <td className="p-2 whitespace-nowrap">{String(core.coreType || '')}</td>}
                             <td className="p-2 font-mono font-medium text-red-700">{String(core.internalCoreNo || '')}</td>
                             {visibleColumns.vendorNo && <td className="p-2 whitespace-nowrap">{String(core.coreVendorNo || core.vendorCoreNo || '')}</td>}

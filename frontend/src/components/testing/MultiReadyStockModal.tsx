@@ -34,6 +34,7 @@ interface MultiReadyStockModalProps {
   coreType: string;
   onSave: (selectedIds: string[]) => void;
   isLoading: boolean;
+  onCreateStock?: (() => void) | undefined;
 }
 
 export function MultiReadyStockModal({
@@ -44,7 +45,8 @@ export function MultiReadyStockModal({
   requiredCount,
   coreType,
   onSave,
-  isLoading
+  isLoading,
+  onCreateStock
 }: MultiReadyStockModalProps) {
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -141,6 +143,8 @@ export function MultiReadyStockModal({
                 return (
                   <div 
                     key={core._id} 
+                    role="button" tabIndex={0} aria-pressed={isSelected} aria-label={"Select core " + core.coreId}
+                    onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); handleToggleCore(core.coreId); } }}
                     onClick={() => handleToggleCore(core.coreId)}
                     className={`group relative bg-white border rounded-2xl p-6 hover:shadow-xl transition-all duration-300 flex flex-col gap-6 cursor-pointer ${
                       isSelected ? 'border-blue-600 ring-2 ring-blue-600/20' : 'border-slate-200'
@@ -192,16 +196,17 @@ export function MultiReadyStockModal({
               </div>
               <h3 className="text-lg font-bold text-slate-800 mb-1">No Matching Stock</h3>
               <p className="text-slate-500 max-w-xs mx-auto">
-                We couldn't find any ready cores matching your search query.
+                {cores.length ? "No ready cores match your search." : "No approved " + coreType + " stock is available. Create and approve a pre-test batch for at least " + requiredCount + " cores using the required turns, then return to allocate them."}
               </p>
-              <Button 
+              {!cores.length && onCreateStock && <Button onClick={onCreateStock} className="mt-4 bg-[#003a70] hover:bg-[#002a50]">Create pre-test batch</Button>}
+              {!!search && <Button
                 variant="outline" 
                 size="sm" 
                 onClick={() => setSearch('')}
                 className="mt-8 border-slate-200 hover:bg-slate-50 rounded-xl px-10 h-10 font-bold"
               >
                 Clear Search
-              </Button>
+              </Button>}
             </div>
           )}
         </div>

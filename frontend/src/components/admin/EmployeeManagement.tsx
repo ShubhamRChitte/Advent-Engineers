@@ -1,3 +1,5 @@
+import { useRouteState } from '../../utils/useRouteState';
+import { formatDate } from '@/utils/formatDate';
 import { useState, useEffect } from 'react';
 import useSWR from 'swr';
 import axios from '../../utils/axiosConfig';
@@ -9,7 +11,8 @@ import { Label } from '../ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from '../ui/dialog';
 import { Checkbox } from '../ui/checkbox';
-import { UserPlus, Edit, Trash2, Mail, Shield, Smartphone, Calendar, Briefcase, Activity, Zap, Eye, EyeOff } from 'lucide-react';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem } from '../ui/dropdown-menu';
+import { UserPlus, Edit, Trash2, Mail, Shield, Smartphone, Calendar, Briefcase, Activity, Zap, Eye, EyeOff, ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
 
 interface TransformerSkills {
@@ -51,11 +54,18 @@ export function EmployeeManagement() {
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
   const [page, setPage] = useState(1);
   const [showPassword, setShowPassword] = useState(false);
+  const [search, setSearch] = useRouteState("employee-search", "", {replace:true});
+  const [status, setStatus] = useRouteState("employee-status", "all", {replace:true});
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => { setDebouncedSearch(search.trim()); setPage(1); }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const fetcher = (url: string) => axios.get(url).then(res => res.data);
   
-  const { data, mutate, isLoading: isSWRLoading } = useSWR(
-    `/auth/all-employees?paginated=true&limit=${page * 20}`,
+  const { data, error, mutate, isLoading: isSWRLoading } = useSWR(
+    `/auth/all-employees?paginated=true&limit=${page * 20}&search=${encodeURIComponent(debouncedSearch)}&status=${status}`,
     fetcher
   );
   
@@ -223,6 +233,11 @@ export function EmployeeManagement() {
     }
   };
 
+  if (error) return <div role="alert" className="p-6 text-red-700">
+    <p>{error.response?.status === 403 ? "Employee management is available to administrators." : "Unable to load employees."}</p>
+    <Button variant="outline" onClick={() => mutate()}>Retry</Button>
+  </div>;
+
   const getRoleBadgeColor = (role: string) => {
     if (!role) return 'bg-gray-100 text-gray-700';
     if (role.includes('Admin')) return 'bg-purple-100 text-purple-700';
@@ -247,9 +262,9 @@ export function EmployeeManagement() {
           }
         }}>
           <DialogTrigger asChild>
-            <Button className="bg-red-600 hover:bg-red-700"><UserPlus className="mr-2 h-4 w-4" /> Add Employee</Button>
+            <Button className="bg-[#003a70] hover:bg-[#002a50]"><UserPlus className="mr-2 h-4 w-4" /> Add Employee</Button>
           </DialogTrigger>
-          <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogContent className="max-h-[90vh] overflow-y-auto" style={{ width: "min(48rem, calc(100vw - 2rem))", maxWidth: "none", maxHeight: "90dvh", overflowY: "auto" }}>
             <DialogHeader>
               <DialogTitle>{editingEmployee ? 'Edit Employee' : 'Add New Employee'}</DialogTitle>
               <DialogDescription>
@@ -281,7 +296,8 @@ export function EmployeeManagement() {
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute text-gray-500 hover:text-gray-700 focus:outline-none flex items-center justify-center"
                     style={{ right: '0.75rem' }}
-                    tabIndex={-1}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-pressed={showPassword}
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -318,53 +334,29 @@ export function EmployeeManagement() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2 col-span-2 md:col-span-1">
-                <Label htmlFor="department">Departments (Select 1 or more) *</Label>
-                <div className="border border-gray-200 rounded-md p-3 max-h-48 overflow-y-auto bg-gray-50/50 space-y-2">
-                  {[
-                    "Management",
-                    "Operations",
-                    "Core Test",
-                    "Secondary Test",
-                    "Primary Test",
-                    "Final Test",
-                    "PT Test",
-                    "PT Pretest",
-                    "Heating"
-                  ].map(dept => {
-                    const isSelected = formData.departments?.includes(dept);
-                    return (
-                      <label key={dept} className="flex items-center space-x-2 text-xs font-medium cursor-pointer hover:text-blue-700 select-none">
-                        <Checkbox
-                          checked={isSelected}
-                          onCheckedChange={(checked: boolean) => {
-                            setFormData(prev => {
-                              const current = prev.departments || [];
-                              const updated = checked
-                                ? Array.from(new Set([...current, dept]))
-                                : current.filter(d => d !== dept);
-                              return {
-                                ...prev,
-                                departments: updated,
-                                department: updated[0] || ''
-                              };
-                            });
-                          }}
-                        />
-                        <span>{dept}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-                {formData.departments && formData.departments.length > 0 && (
-                  <div className="flex flex-wrap gap-1 mt-1">
-                    {formData.departments.map(d => (
-                      <Badge key={d} variant="secondary" className="text-[10px] bg-blue-100 text-blue-800">
-                        {d}
-                      </Badge>
+              <div className="space-y-2 col-span-1">
+                <Label htmlFor="department">Departments *</Label>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button id="department" type="button" variant="outline" className="w-full justify-between bg-input-background border-input font-normal" aria-describedby="department-help" title={formData.departments.join(', ')}>
+                      <span className={formData.departments.length ? 'truncate' : 'truncate text-muted-foreground'}>{formData.departments.join(', ') || 'Select departments'}</span>
+                      <ChevronDown className="w-4 h-4 text-gray-400 shrink-0" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" aria-label="Departments" className="employee-department-menu" style={{width:'var(--radix-dropdown-menu-trigger-width)', maxHeight:'min(18rem, var(--radix-dropdown-menu-content-available-height))', overflowY:'auto'}}>
+                    {["Management", "Operations", "Core Test", "Secondary Test", "Primary Test", "Final Test", "PT Test", "PT Pretest", "Heating"].map(dept => (
+                      <DropdownMenuCheckboxItem key={dept} checked={formData.departments.includes(dept)} onSelect={event => event.preventDefault()} onCheckedChange={checked => {
+                        setFormData(prev => {
+                          const departments = checked === true ? Array.from(new Set([...prev.departments, dept])) : prev.departments.filter(value => value !== dept);
+                          return {...prev, departments, department:departments[0] || ''};
+                        });
+                      }}>
+                        {dept}
+                      </DropdownMenuCheckboxItem>
                     ))}
-                  </div>
-                )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <p id="department-help" className="text-xs text-muted-foreground">Select one or more departments.</p>
               </div>
 
               <div className="space-y-2">
@@ -396,25 +388,32 @@ export function EmployeeManagement() {
                 </div>
               )}
 
+              <details className="col-span-1 md:col-span-2">
+                <summary className="cursor-pointer font-semibold py-2">Optional skills and experience</summary>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Skills & Experience */}
               <div className="col-span-1 md:col-span-2 space-y-2 border-t pt-4">
                 <Label className="font-semibold text-base">Transformer Skills</Label>
                 <div className="flex gap-4">
                   <div 
                     className={`flex items-center gap-3 p-3 border rounded-lg transition-colors cursor-pointer select-none min-h-[3rem] ${formData.transformerSkills.canTestCT ? 'bg-blue-50 border-blue-200' : 'bg-gray-50 hover:bg-gray-100 border-gray-200'}`} 
+                    role="checkbox" tabIndex={0} aria-checked={formData.transformerSkills.canTestCT} aria-label="Can Test CT"
+                    onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.click(); } }}
                     onClick={() => handleCheckboxChange('transformerSkills', 'canTestCT', !formData.transformerSkills.canTestCT)}
                   >
                     <div className="flex-shrink-0 flex items-center justify-center w-5 h-5 relative">
-                      <Checkbox id="canTestCT" checked={formData.transformerSkills.canTestCT} className="absolute inset-0" style={{ pointerEvents: 'none' }} />
+                      <Checkbox id="canTestCT" tabIndex={-1} aria-hidden="true" checked={formData.transformerSkills.canTestCT} className="absolute inset-0" style={{ pointerEvents: 'none' }} />
                     </div>
                     <span className="font-medium flex-1 text-sm">{formData.transformerSkills.canTestCT ? 'Can Test CT' : 'Can Test CT'}</span>
                   </div>
                   <div 
                     className={`flex items-center gap-3 p-3 border rounded-lg transition-colors cursor-pointer select-none min-h-[3rem] ${formData.transformerSkills.canTestPT ? 'bg-blue-50 border-blue-200' : 'bg-gray-50 hover:bg-gray-100 border-gray-200'}`} 
+                    role="checkbox" tabIndex={0} aria-checked={formData.transformerSkills.canTestPT} aria-label="Can Test PT"
+                    onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.click(); } }}
                     onClick={() => handleCheckboxChange('transformerSkills', 'canTestPT', !formData.transformerSkills.canTestPT)}
                   >
                     <div className="flex-shrink-0 flex items-center justify-center w-5 h-5 relative">
-                      <Checkbox id="canTestPT" checked={formData.transformerSkills.canTestPT} className="absolute inset-0" style={{ pointerEvents: 'none' }} />
+                      <Checkbox id="canTestPT" tabIndex={-1} aria-hidden="true" checked={formData.transformerSkills.canTestPT} className="absolute inset-0" style={{ pointerEvents: 'none' }} />
                     </div>
                     <span className="font-medium flex-1 text-sm">Can Test PT</span>
                   </div>
@@ -451,9 +450,12 @@ export function EmployeeManagement() {
                 <Label htmlFor="assignedLab">Assigned Lab</Label>
                 <Input id="assignedLab" value={formData.assignedLab} onChange={handleInputChange} placeholder="e.g. Lab A" />
               </div>
+                </div>
+              </details>
             </div>
-            <div className="flex justify-end pt-4 border-t">
-              <Button onClick={handleSubmit} className="bg-red-600 hover:bg-red-700 w-full md:w-auto" disabled={isLoading}>
+            <div className="flex justify-end gap-2 pt-4 border-t" style={{ position: "sticky", bottom: 0, background: "white", zIndex: 1 }}>
+              <Button variant="outline" onClick={() => setIsAddDialogOpen(false)} disabled={isLoading}>Cancel</Button>
+              <Button onClick={handleSubmit} className="bg-[#003a70] hover:bg-[#002a50]" disabled={isLoading}>
                 {isLoading ? (editingEmployee ? 'Updating...' : 'Adding...') : (editingEmployee ? 'Update Employee' : 'Save & Add Employee')}
               </Button>
             </div>
@@ -461,6 +463,13 @@ export function EmployeeManagement() {
         </Dialog>
       </div>
 
+      <div className="flex flex-wrap gap-3">
+        <Input aria-label="Search employees" placeholder="Search name, employee ID, email or department" value={search} onChange={e => setSearch(e.target.value)} className="flex-1" />
+        <Select value={status} onValueChange={value => { setStatus(value); setPage(1); }}>
+          <SelectTrigger aria-label="Employee status" style={{ width: 160 }}><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem></SelectContent>
+        </Select>
+      </div>
       {/* Employees Table */}
       <Card className="p-6 mt-6">
         <h3 className="mb-4 text-lg font-semibold">Employee List</h3>
@@ -487,7 +496,7 @@ export function EmployeeManagement() {
                   </tr>
                 ))
               ) : employees.length === 0 ? (
-                <tr><td colSpan={7} className="text-center py-8 text-gray-500">No employees found. Add one to get started.</td></tr>
+                <tr><td colSpan={7} className="text-center py-8 text-gray-500">{search || status !== "all" ? "No employees match your filters." : "No employees found. Add one to get started."}</td></tr>
               ) : (
                 employees.map((employee) => (
                   <tr key={employee._id} className="border-b border-gray-100 hover:bg-slate-50 transition-colors">
@@ -528,7 +537,7 @@ export function EmployeeManagement() {
                       </Badge>
                     </td>
                     <td className="py-4 text-sm text-slate-500">
-                      {new Date(employee.dateOfJoining).toLocaleDateString()}
+                      {formatDate(new Date(employee.dateOfJoining))}
                     </td>
                     <td className="py-4 text-right">
                       <div className="flex items-center justify-end gap-2">
@@ -536,6 +545,7 @@ export function EmployeeManagement() {
                           variant="ghost" 
                           size="icon" 
                           className="h-8 w-8 text-slate-400 hover:text-blue-600"
+                          aria-label={"Edit " + employee.fullName}
                           onClick={() => handleEdit(employee)}
                         >
                           <Edit className="h-4 w-4" />
@@ -544,6 +554,7 @@ export function EmployeeManagement() {
                           variant="ghost" 
                           size="icon" 
                           className="h-8 w-8 text-slate-400 hover:text-red-600"
+                          aria-label={"Delete " + employee.fullName}
                           onClick={() => handleDelete(employee._id)}
                         >
                           <Trash2 className="h-4 w-4" />

@@ -32,6 +32,10 @@ function createWindow () {
   mainWindow = new BrowserWindow({
     title: "Advent Engineers Testing Panel",
     icon: path.join(__dirname, 'assets', 'advent_logo.ico'),
+    width: 1280,
+    height: 800,
+    minWidth: 800,
+    minHeight: 600,
     autoHideMenuBar: true,
     show: false, // Hide until maximized
     webPreferences: {
@@ -39,10 +43,8 @@ function createWindow () {
     }
   });
 
-  mainWindow.maximize(); // Force it to fill the screen
-  mainWindow.setResizable(false); // Prevent dragging edges
-  mainWindow.setMaximizable(false); // Gray out the middle button
-  mainWindow.show(); // Show it securely locked
+  mainWindow.maximize(); // Start maximized while allowing resize/restore
+  mainWindow.show();
 
   // Wait for the Express server to actually start listening on its dynamic port
   const loadFrontend = () => {

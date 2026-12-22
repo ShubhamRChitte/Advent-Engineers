@@ -1,7 +1,11 @@
+import { LoadState } from '../common/LoadState';
+import { useRouteState } from '../../utils/useRouteState';
+import { routeOrder } from '../../utils/routeData';
 import { useState, useEffect } from 'react';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
 import axios from '../../utils/axiosConfig';
+import { reportDateRange } from '../../utils/reportDateRange';
 import { Button } from '../ui/button';
 import { OrderReportsView } from './OrderReportsView';
 import {
@@ -54,15 +58,7 @@ export function ClientOrdersView({
   customDateFrom,
   customDateTo
 }: ClientOrdersViewProps) {
-  const [selectedOrder, setSelectedOrder] = useState<Order | null>(() => {
-    try {
-      const saved = sessionStorage.getItem('admin_reports_selectedOrder');
-      return saved ? JSON.parse(saved) : null;
-    } catch (e) {
-      console.error('Error parsing selectedOrder from sessionStorage', e);
-      return null;
-    }
-  });
+  const [selectedOrder, setSelectedOrder] = useRouteState<Order | null>("order", null, {load: async id => { const order = await routeOrder(id); return {...order, orderDate: order.createdAt?.slice(0, 10)}; }, clear: ["unit"]});
 
   useEffect(() => {
     if (selectedOrder) {
@@ -75,10 +71,13 @@ export function ClientOrdersView({
   // Sample orders for the client
   const [allOrders, setAllOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reload, setReload] = useState(0);
 
   // Fetch orders for this client
   useEffect(() => {
     const fetchClientOrders = async () => {
+      setLoading(true); setLoadError(false);
       try {
         // Encode client name to handle special chars like '&'
         const response = await axios.get(`/orders/client/${encodeURIComponent(client.name)}`);
@@ -93,14 +92,15 @@ export function ClientOrdersView({
             transformerType: o.transformerType || o.type || 'N/A',
             quantity: o.quantity || 0,
             orderDate: o.createdAt?.split('T')[0] || new Date().toISOString().split('T')[0],
-            testStatus: o.status?.toUpperCase() === 'COMPLETED' ? 'Completed' : (o.status === 'Pending' ? 'Pending' : 'In Progress'),
+            testStatus: ['COMPLETED', 'Completed', 'PT Testing Completed', 'Final Testing Completed'].includes(o.status) ? 'Completed' : (o.status === 'Pending' ? 'Pending' : 'In Progress'),
             testingStage: o.currentStage ? (o.currentStage.charAt(0).toUpperCase() + o.currentStage.slice(1) + ' Testing') : 'Order Created',
             completedTests: calculateCompletedTests(o), // Helper needed or mock for now
-            totalTests: 4 // Core, Secondary, Primary, Final
+            totalTests: o.transformerType === 'PT' ? 2 : 4
           }));
           setAllOrders(mappedOrders);
         }
       } catch (error) {
+        setLoadError(true);
         console.error("Error fetching client orders:", error);
       } finally {
         setLoading(false);
@@ -108,7 +108,7 @@ export function ClientOrdersView({
     };
 
     fetchClientOrders();
-  }, [client.name]);
+  }, [client.name, reload]);
 
   const calculateCompletedTests = (order: any) => {
     // Logic based on completionStages object if present
@@ -120,35 +120,8 @@ export function ClientOrdersView({
     return count;
   };
 
-  // Filter orders based on date range
-  const filterOrdersByDate = (orders: Order[]) => {
-    const today = new Date();
-
-    if (dateFilter === '3months') {
-      const threeMonthsAgo = new Date(today);
-      threeMonthsAgo.setMonth(today.getMonth() - 3);
-      return orders.filter(order => new Date(order.orderDate) >= threeMonthsAgo);
-    }
-
-    if (dateFilter === '1month') {
-      const oneMonthAgo = new Date(today);
-      oneMonthAgo.setMonth(today.getMonth() - 1);
-      return orders.filter(order => new Date(order.orderDate) >= oneMonthAgo);
-    }
-
-    if (dateFilter === 'custom' && customDateFrom && customDateTo) {
-      const fromDate = new Date(customDateFrom);
-      const toDate = new Date(customDateTo);
-      return orders.filter(order => {
-        const orderDate = new Date(order.orderDate);
-        return orderDate >= fromDate && orderDate <= toDate;
-      });
-    }
-
-    return orders;
-  };
-
-  const orders = filterOrdersByDate(allOrders);
+  const range = reportDateRange(dateFilter, customDateFrom, customDateTo);
+  const orders = allOrders.filter(order => order.orderDate >= range.from && order.orderDate <= range.to);
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -186,6 +159,8 @@ export function ClientOrdersView({
       />
     );
   }
+
+  if (loading || loadError) return <LoadState loading={loading} error={loadError} onRetry={() => setReload(value => value + 1)} subject="client orders" />;
 
   const completedCount = orders.filter(o => o.testStatus === 'Completed').length;
   const inProgressCount = orders.filter(o => o.testStatus === 'In Progress').length;

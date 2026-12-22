@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { useState, useEffect } from 'react';
 import { Card } from '../ui/card';
 import { Button } from '../ui/button';
@@ -735,7 +736,7 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
           <div>
             <p className="text-sm text-gray-500">Order Date</p>
             <p className="font-medium mt-1">
-              {order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-GB') : 'N/A'}
+              {order.createdAt ? formatDate(new Date(order.createdAt)) : 'N/A'}
             </p>
           </div>
         </div>

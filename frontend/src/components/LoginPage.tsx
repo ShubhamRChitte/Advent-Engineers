@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { Card } from './ui/card';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -24,12 +25,14 @@ interface DebugUser {
 export function LoginPage({ onLogin }: LoginPageProps) {
   const [employeeId, setEmployeeId] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setError('');
     setLoading(true);
 
@@ -83,6 +86,10 @@ export function LoginPage({ onLogin }: LoginPageProps) {
             <Label htmlFor="employeeId">Employee ID</Label>
             <Input
               id="employeeId"
+              autoComplete="username"
+              autoFocus
+              aria-invalid={!!error}
+              aria-describedby={error ? "login-error" : undefined}
               type="text"
               placeholder="e.g. EMP-1001"
               value={employeeId}
@@ -94,19 +101,27 @@ export function LoginPage({ onLogin }: LoginPageProps) {
 
           <div>
             <Label htmlFor="password">Password</Label>
+            <div className="relative mt-1">
             <Input
               id="password"
-              type="password"
+              autoComplete="current-password"
+              aria-invalid={!!error}
+              aria-describedby={error ? "login-error" : undefined}
+              type={showPassword ? "text" : "password"}
               placeholder="Enter your password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              className="mt-1"
+              style={{ paddingRight: 44 }}
             />
+            <Button type="button" variant="ghost" size="icon" className="absolute" style={{ right: 4, top: 0, height: '100%' }} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>
+              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </Button>
+            </div>
           </div>
 
           {error && (
-            <div className="bg-red-50 border border-red-200 text-red-600 px-4 py-2 rounded">
+            <div id="login-error" role="alert" className="bg-red-50 border border-red-200 text-red-600 px-4 py-2 rounded">
               {error}
             </div>
           )}
@@ -114,6 +129,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
           <Button type="submit" className="w-full bg-[#003a70] hover:bg-[#002a50] text-white" disabled={loading}>
             {loading ? 'Logging in...' : 'Login'}
           </Button>
+          <p className="text-sm text-gray-600">Forgot your password? Contact your administrator to reset it.</p>
         </form>
 
       </Card>

@@ -1,3 +1,7 @@
+import { formatDate } from '@/utils/formatDate';
+import { useRouteState } from '../../utils/useRouteState';
+import { queueStatus } from '../../utils/queueStatus';
+import { LoadState } from '../common/LoadState';
 import { useState, useEffect } from 'react';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
@@ -30,22 +34,25 @@ interface AfterPrimaryOrdersListProps {
 export function AfterPrimaryOrdersList({ onStartTesting }: AfterPrimaryOrdersListProps) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedStatus, setSelectedStatus] = useState<string>('all');
+  const [error, setError] = useState("");
+  const [searchQuery, setSearchQuery] = useRouteState("queue-search", "", {replace: true});
+  const [selectedStatus, setSelectedStatus] = useRouteState<string>("queue-status", "all", {replace: true});
 
   useEffect(() => {
     fetchOrders();
-  }, []);
+  }, [selectedStatus]);
 
   const fetchOrders = async () => {
+    setLoading(true); setError("");
     try {
       // The backend /assigneed_orders route automatically filters by the user's role (after-primary-tester)
       // and finds orders in the 'primary' stage.
-      const response = await axios.get(`/assigneed_orders?type=active&stage=primary`, {
+      const response = await axios.get(`/assigneed_orders?type=${selectedStatus === "completed" ? "history" : "active"}&stage=primary`, {
         withCredentials: true
       });
       setOrders(response.data);
     } catch (err) {
+      setError("Unable to load assigned orders.");
       console.error("API ERROR:", err);
     } finally {
       setLoading(false);
@@ -89,20 +96,17 @@ export function AfterPrimaryOrdersList({ onStartTesting }: AfterPrimaryOrdersLis
       matchesSearch = jobMatch || isTransformerSearch || (order.clientName || '').toLowerCase().includes(q);
     }
 
-    if (selectedStatus === 'all') return matchesSearch;
-    if (selectedStatus === 'assigned') return matchesSearch && status === 'assigned';
-    if (selectedStatus === 'in-testing') return matchesSearch && status === 'in-testing';
-    if (selectedStatus === 'completed') return matchesSearch && status === 'completed';
-    return matchesSearch && status === selectedStatus;
+    return matchesSearch && (selectedStatus === 'all' || queueStatus(order.status) === selectedStatus);
   });
 
   const statusCounts = {
     all: orders.length,
-    assigned: orders.filter((o) => (o.status || '') === 'assigned').length,
-    inTesting: orders.filter((o) => (o.status || '') === 'in-testing').length,
-    completed: orders.filter((o) => (o.status || '') === 'completed').length,
+    assigned: orders.filter(order => queueStatus(order.status) === 'assigned').length,
+    inTesting: orders.filter(order => queueStatus(order.status) === 'in-testing').length,
+    completed: orders.filter(order => queueStatus(order.status) === 'completed').length
   };
 
+  if (error) return <LoadState error={error} onRetry={fetchOrders} subject="assigned orders" />;
   if (loading) {
     return <div className="p-8 text-center text-gray-500">Loading assigned orders...</div>;
   }
@@ -173,7 +177,7 @@ export function AfterPrimaryOrdersList({ onStartTesting }: AfterPrimaryOrdersLis
                         </Badge>
                       </td>
                       <td className="p-4 text-sm">
-                        {new Date((order as any).createdAt || order.assignedDate || order.deadline).toLocaleDateString()}
+                        {formatDate(new Date((order as any).createdAt || order.assignedDate || order.deadline))}
                       </td>
                       <td className="p-4">
                         <div className="flex justify-center gap-2">

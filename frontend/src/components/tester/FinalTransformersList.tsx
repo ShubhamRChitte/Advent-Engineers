@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { useState, useEffect } from 'react'; // React removed to fix unused warning
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
@@ -477,11 +478,11 @@ export function FinalTransformersList({ order, onStartTest, onBack, onApprove }:
             <p className="text-sm text-gray-500 font-semibold italic">Order Date</p>
             <p className="font-medium mt-1">
               {order.createdAt && !isNaN(new Date(order.createdAt).getTime()) 
-                ? new Date(order.createdAt).toLocaleDateString('en-GB') 
+                ? formatDate(new Date(order.createdAt))
                 : (order.assignedDate && !isNaN(new Date(order.assignedDate).getTime()) 
-                    ? new Date(order.assignedDate).toLocaleDateString('en-GB') 
+                    ? formatDate(new Date(order.assignedDate))
                     : (order.deadline && !isNaN(new Date(order.deadline).getTime())
-                        ? new Date(order.deadline).toLocaleDateString('en-GB')
+                        ? formatDate(new Date(order.deadline))
                         : 'N/A'))}
             </p>
           </div>

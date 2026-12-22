@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -11,7 +12,7 @@ export const generateCertificate = (transformer: any) => {
     doc.text("Transformer Test Certificate", pageWidth / 2, 15, { align: 'center' });
 
     doc.setFontSize(10);
-    doc.text(`Certificate Generated: ${new Date().toLocaleDateString()}`, pageWidth - 15, 15, { align: 'right' });
+    doc.text(`Certificate Generated: $formatDate({new Date())}`, pageWidth - 15, 15, { align: 'right' });
 
     // --- Transformer Details ---
     doc.setFontSize(12);

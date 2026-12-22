@@ -1,3 +1,7 @@
+import { LoadState } from '../common/LoadState';
+import { useSaveBeforeLeave } from '../../utils/useSaveBeforeLeave';
+import { ResponsiveReport } from '../common/ResponsiveReport';
+import { formatVoltage } from '@/utils/formatVoltage';
 import { machineRatioIndex } from '@/utils/machineReadings';
 import axios from '@/utils/axiosConfig';
 import React, { useState, useEffect, useRef } from 'react';
@@ -165,6 +169,9 @@ export function SecondaryProtectionReport({
 
   const printRef = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState(false);
+  const [loadingResults, setLoadingResults] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reload, setReload] = useState(0);
   const handlePrint = useReactToPrint({
     contentRef: printRef,
     documentTitle: `Advent_Engineers_Test_Report_${transformer.uniqueId}`,
@@ -353,6 +360,8 @@ export function SecondaryProtectionReport({
     let isCancelled = false;
 
     const fetchLatestData = async () => {
+      setLoadError(false);
+      setLoadingResults(true);
       const targetCoreId = coreId || selectedCoreId;
       try {
         const initialBlank = ratiosToUse.map((ratio: string) => ({
@@ -374,6 +383,7 @@ export function SecondaryProtectionReport({
               currentInspectionData = checkRes.data.data;
             }
           } catch (e) {
+        if (!isCancelled && ((e as any)?.response?.status !== 404)) setLoadError(true);
             console.error("Failed to fetch latest inspection data in fetchLatestData (Protection)", e);
           }
           if (isCancelled) return;
@@ -445,6 +455,7 @@ export function SecondaryProtectionReport({
               }
             }
           } catch (err) {
+        if (!isCancelled && ((err as any)?.response?.status !== 404)) setLoadError(true);
             console.warn("Could not fetch secondary protection test by coreId, falling back", err);
           }
           if (transformer.isDummy) {
@@ -469,6 +480,7 @@ export function SecondaryProtectionReport({
               currentRetestHistory = failRes.data.data.retestHistory;
             }
           } catch (e) {
+        if (!isCancelled && ((e as any)?.response?.status !== 404)) setLoadError(true);
             console.error("Failed to fetch latest failed record", e);
           }
           if (isCancelled) return;
@@ -541,7 +553,10 @@ export function SecondaryProtectionReport({
           if (!isCancelled) setTestResults(initialBlank);
         }
       } catch (err) {
+        if (!isCancelled && ((err as any)?.response?.status !== 404)) setLoadError(true);
         if (!isCancelled) console.error("Failed to load existing protection data", err);
+      } finally {
+        if (!isCancelled) setLoadingResults(false);
       }
     };
 
@@ -550,7 +565,7 @@ export function SecondaryProtectionReport({
     return () => {
       isCancelled = true;
     };
-  }, [transformer.uniqueId, selectedCoreId, coreId, stage, failedStatus, isFailedCore, retestHistory]);
+  }, [transformer.uniqueId, selectedCoreId, coreId, stage, failedStatus, isFailedCore, retestHistory, reload]);
 
   // Robust Parsing Helpers
   const parseRatedCurrent = (ratio: any): number => {
@@ -688,8 +703,10 @@ export function SecondaryProtectionReport({
 
   // --- Machine Link Studio Integration ---
   const handleProtectionMachineReading = React.useCallback((payload: MachineReadingPayload) => {
-    if (readOnly) return;
-    const mapped = payload.mappedFields || {};
+    if (readOnly || loadingResults || loadError || saving) return;
+    const mapped = { ...payload.mappedFields };
+    mapped.ratioError100 ??= mapped.r100;
+    mapped.phaseError ??= mapped.p100;
     if (!["ratioError100","ratioError","phaseError","phaseError100pct","resistance","alf","secondaryLimitingVoltage","excitationCurrent","compositeError"].some(field => mapped[field] !== undefined)) return;
 
     setTestResults(prev => {
@@ -718,12 +735,12 @@ export function SecondaryProtectionReport({
       const alfVal = parseFloat(row.alf || '0');
       const iexVal = parseFloat(row.excitationCurrent || '0');
 
-      if (!mapped.secondaryLimitingVoltage && !isNaN(resVal) && !isNaN(alfVal) && ratedSec > 0) {
+      if (mapped.secondaryLimitingVoltage === undefined && !isNaN(resVal) && !isNaN(alfVal) && ratedSec > 0) {
         const calculatedSLV = alfVal * (((burdenVal / (ratedSec * ratedSec)) || 0) + resVal) * ratedSec;
         row.secondaryLimitingVoltage = calculatedSLV.toFixed(2);
       }
 
-      if (!mapped.compositeError && !isNaN(alfVal) && !isNaN(iexVal) && ratedSec > 0 && alfVal > 0) {
+      if (mapped.compositeError === undefined && !isNaN(alfVal) && !isNaN(iexVal) && ratedSec > 0 && alfVal > 0) {
         const compErr = (100 * (iexVal / (alfVal * ratedSec)));
         row.compositeError = compErr.toFixed(3) + '%';
       }
@@ -744,7 +761,7 @@ export function SecondaryProtectionReport({
 
     playCaptureChime('success');
     toast.success(`Protection readings received from ${payload.profileName || 'Machine'}`);
-  }, [readOnly, protectionClass, dbLimits, propOrder, transformer]);
+  }, [readOnly, loadingResults, loadError, saving, protectionClass, dbLimits, propOrder, transformer]);
 
   const bridgeTarget = stage === 'primary' ? 'PRIMARY_TESTING' : stage === 'final' ? 'FINAL_TESTING' : 'SECONDARY_TESTING';
 
@@ -770,8 +787,10 @@ export function SecondaryProtectionReport({
     );
   };
 
+  const markSaved = useSaveBeforeLeave(testResults, () => handleDatabaseSave(false), !readOnly && !loadingResults && !loadError, saving);
   const handleDatabaseSave = async (isApprove: boolean = false) => {
-    if (readOnly) return;
+    if (readOnly) return true;
+    if (loadingResults) return false;
     setSaving(true);
     console.log("handleDatabaseSave: STARTED (Protection)");
     try {
@@ -873,9 +892,12 @@ export function SecondaryProtectionReport({
         toast.success("Protection data saved to database successfully!");
       }
 
+      markSaved();
+      return true;
     } catch (error) {
       console.error("handleDatabaseSave: ERROR CAUGHT", error);
       toast.error("Failed to save protection data.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -995,10 +1017,11 @@ export function SecondaryProtectionReport({
     </div>
   );
 
+  if (loadError) return <LoadState error={loadError} onRetry={() => setReload(value => value + 1)} subject="existing test readings" />;
   if (isUnified) {
     return (
-      <div className="ae-section-container print:break-inside-avoid print:mt-6" style={{ pageBreakInside: 'avoid', marginTop: 24 }}>
-        <ReportSectionTitle title={`${transformer.voltageRating || '33'} KV, CT, ${ratiosToUse.join('-')}A, ${displayBurden}VA, PROTECTION`} />
+      <ResponsiveReport editing={!readOnly}><div className="ae-section-container print:break-inside-avoid print:mt-6" style={{ pageBreakInside: 'avoid', marginTop: 24 }}>
+        <ReportSectionTitle title={`${formatVoltage(transformer.voltageRating)}, CT, ${ratiosToUse.join('-')}A, ${displayBurden}VA, PROTECTION`} />
         <div className="mt-2 mb-2">
           <ReportSpecBox
             items={[
@@ -1139,27 +1162,23 @@ export function SecondaryProtectionReport({
             </tbody>
           </table>
         </div>
-      </div>
+      </div></ResponsiveReport>
     );
   }
 
   return (
-    <div className="w-full flex flex-col">
-    <div className="w-full overflow-x-auto bg-gray-50 py-4 flex justify-start md:justify-center no-print-scroll">
-      <style>{secondaryReportPrintStyles}</style>
-
-      <div className="print-container w-[210mm] min-w-[210mm] print:w-full print:min-w-0 print:max-w-full secondary-print-page">
-        {!readOnly && (
-          <div className="flex items-center justify-between no-print mb-4 w-full">
+    <ResponsiveReport editing={!readOnly}><div className="w-full flex flex-col">
+      {!readOnly && (
+          <div className="test-report-toolbar no-print">
             <div className="flex items-center gap-2">
               <Button 
                 variant="outline" 
                 size="sm" 
                 onClick={async () => {
-                  if (!readOnly) await handleDatabaseSave(false);
+                  if (!readOnly && !await handleDatabaseSave(false)) return;
                   onBack();
                 }}
-                disabled={saving}
+                disabled={saving || loadingResults}
                 className="gap-2 border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold"
               >
                 <ArrowLeft className="w-4 h-4" /> Back to Testing
@@ -1169,10 +1188,10 @@ export function SecondaryProtectionReport({
                   variant="outline" 
                   size="sm" 
                   onClick={async () => {
-                    if (!readOnly) await handleDatabaseSave(false);
+                    if (!readOnly && !await handleDatabaseSave(false)) return;
                     onPrev();
                   }}
-                  disabled={saving || !onPrev}
+                  disabled={saving || loadingResults || !onPrev}
                   className="gap-2 border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold disabled:opacity-50"
                 >
                   <ChevronLeft className="w-4 h-4" /> Previous Core
@@ -1184,7 +1203,7 @@ export function SecondaryProtectionReport({
                 <>
                   <Button
                     onClick={() => handleDatabaseSave(false)}
-                    disabled={saving}
+                    disabled={saving || loadingResults}
                     variant="outline"
                     className="gap-2 border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold"
                   >
@@ -1194,7 +1213,7 @@ export function SecondaryProtectionReport({
                   {stage === 'secondary' && areAllReadingsFilled() && (
                     <Button
                       onClick={() => handleDatabaseSave(true)}
-                      disabled={saving}
+                      disabled={saving || loadingResults}
                       className="gap-2 bg-green-600 hover:bg-green-700 text-white font-semibold"
                     >
                       <CheckCircle className="w-4 h-4" />
@@ -1208,12 +1227,13 @@ export function SecondaryProtectionReport({
                   variant="default" 
                   size="sm" 
                   onClick={async () => {
-                    if (!readOnly) await handleDatabaseSave(false);
+                    if (!readOnly && !await handleDatabaseSave(false)) return;
                     onNext();
                   }} 
-                  className="gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-sm transition-all duration-200 hover:scale-105"
+                  disabled={saving || loadingResults}
+                  className="gap-2 bg-[#003a70] hover:bg-[#002a50] text-white font-medium"
                 >
-                  {(stage === 'primary' || stage === 'final') ? 'Next' : 'Next Core'} <ChevronRight className="w-4 h-4" />
+                  {saving ? 'Saving...' : 'Save & Next'} <ChevronRight className="w-4 h-4" />
                 </Button>
               )}
               {stage === 'secondary' && !readOnly && hasFailures && (
@@ -1246,7 +1266,10 @@ export function SecondaryProtectionReport({
             </div>
           </div>
         )}
+    <div className="w-full overflow-x-auto bg-gray-50 py-4 flex justify-start md:justify-center no-print-scroll">
+      <style>{secondaryReportPrintStyles}</style>
 
+      <div className="print-container w-[210mm] min-w-[210mm] print:w-full print:min-w-0 print:max-w-full secondary-print-page">
         <div ref={printRef} id="secondary-printable-report" className="report-wrapper secondary-report-wrapper">
           <ReportHeader
             stage={stage}
@@ -1261,7 +1284,7 @@ export function SecondaryProtectionReport({
             <ReportSectionTitle index={1} title={`Secondary Winding Verification - ${selectedCoreId}`} />
             <ReportSpecBox
               items={[
-                { label: 'Specification', value: `${transformer.voltageRating || '33'} KV ${transformer.clientName || 'N/A'}` },
+                { label: 'Specification', value: `${formatVoltage(transformer.voltageRating)} ${transformer.clientName || 'N/A'}` },
                 { label: 'CT Ratio', value: `${ratiosToUse.join('-')} A` },
                 { label: 'Burden', value: `${displayBurden} VA` },
                 { label: 'Class', value: protectionClass || '5P' },
@@ -1425,14 +1448,14 @@ export function SecondaryProtectionReport({
                                 {renderVal(row.ratioError100)}
                               </div>
                             ) : (
-                              <Input
+                              <Input aria-label="Ratio error (%)"
                                 className={`input-field text-blue-800 font-medium ${isRatioErrorInvalid ? 'invalid-reading' : ''}`}
                                 value={row.ratioError100}
                                 onKeyDown={handleTableGridKeyDown}
                                 onFocus={handleInputFocus}
                                 onChange={(e) => handleInputChange(index, 'ratioError100', e.target.value.replace(/[^0-9+\-.]/g, ''))}
                                 placeholder=""
-                                disabled={readOnly}
+                                disabled={readOnly || loadingResults}
                               />
                             )}
                           </td>
@@ -1443,14 +1466,14 @@ export function SecondaryProtectionReport({
                                 {renderVal(row.phaseError)}
                               </div>
                             ) : (
-                              <Input
+                              <Input aria-label="Phase error (min)"
                                 className={`input-field text-blue-800 font-medium ${isPhaseErrorInvalid ? 'invalid-reading' : ''}`}
                                 value={row.phaseError}
                                 onKeyDown={handleTableGridKeyDown}
                                 onFocus={handleInputFocus}
                                 onChange={(e) => handleInputChange(index, 'phaseError', e.target.value.replace(/[^0-9+\-.]/g, ''))}
                                 placeholder=""
-                                disabled={readOnly}
+                                disabled={readOnly || loadingResults}
                               />
                             )}
                           </td>
@@ -1484,13 +1507,13 @@ export function SecondaryProtectionReport({
                                 {renderVal(row.resistance)}
                               </div>
                             ) : (
-                              <Input
+                              <Input aria-label="Resistance (ohms)"
                                 className="input-field text-blue-800 font-bold"
                                 value={row.resistance}
                                 onKeyDown={handleTableGridKeyDown}
                                 onFocus={handleInputFocus}
                                 onChange={(e) => handleInputChange(index, 'resistance', e.target.value.replace(/[^0-9+\-.]/g, ''))}
-                                disabled={readOnly}
+                                disabled={readOnly || loadingResults}
                               />
                             )}
                           </td>
@@ -1500,13 +1523,13 @@ export function SecondaryProtectionReport({
                                 {renderVal(row.alf)}
                               </div>
                             ) : (
-                              <Input
+                              <Input aria-label="ALF"
                                 className="input-field text-blue-800 font-bold"
                                 value={row.alf}
                                 onKeyDown={handleTableGridKeyDown}
                                 onFocus={handleInputFocus}
                                 onChange={(e) => handleInputChange(index, 'alf', e.target.value.replace(/[^0-9+\-.]/g, ''))}
-                                disabled={readOnly}
+                                disabled={readOnly || loadingResults}
                               />
                             )}
                           </td>
@@ -1516,13 +1539,13 @@ export function SecondaryProtectionReport({
                                 {renderVal(row.excitationCurrent)}
                               </div>
                             ) : (
-                              <Input
+                              <Input aria-label="Excitation current"
                                 className="input-field text-blue-800 font-bold"
                                 value={row.excitationCurrent}
                                 onKeyDown={handleTableGridKeyDown}
                                 onFocus={handleInputFocus}
                                 onChange={(e) => handleInputChange(index, 'excitationCurrent', e.target.value.replace(/[^0-9+\-.]/g, ''))}
-                                disabled={readOnly}
+                                disabled={readOnly || loadingResults}
                               />
                             )}
                           </td>
@@ -1532,12 +1555,12 @@ export function SecondaryProtectionReport({
                                 {renderVal(row.secondaryLimitingVoltage)}
                               </div>
                             ) : (
-                              <Input
+                              <Input aria-label="Secondary limiting voltage"
                                 className="input-field text-blue-800 font-bold bg-slate-50"
                                 value={row.secondaryLimitingVoltage}
                                 onChange={() => { }}
                                 readOnly={true}
-                                disabled={readOnly}
+                                disabled={readOnly || loadingResults}
                               />
                             )}
                           </td>
@@ -1547,12 +1570,12 @@ export function SecondaryProtectionReport({
                                 {renderVal(row.compositeError)}
                               </div>
                             ) : (
-                              <Input
+                              <Input aria-label="Composite error"
                                 className={`input-field text-blue-800 font-bold bg-slate-50 ${isCompositeErrorInvalid ? 'invalid-reading' : ''}`}
                                 value={row.compositeError}
                                 onChange={() => { }}
                                 readOnly={true}
-                                disabled={readOnly}
+                                disabled={readOnly || loadingResults}
                               />
                             )}
                           </td>
@@ -1569,43 +1592,6 @@ export function SecondaryProtectionReport({
       </div>
     </div>
 
-      {!readOnly && (
-        <div className="no-print mt-6 mb-8 flex justify-center items-center gap-3">
-          <Button
-            onClick={async () => {
-              await handleDatabaseSave(false);
-              onBack();
-            }}
-            disabled={saving}
-            variant="outline"
-            className="border-slate-300 text-slate-700 hover:bg-slate-100 px-8 py-2.5 font-semibold text-sm shadow-sm gap-2"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back to Testing
-          </Button>
-          <Button
-            onClick={() => handleDatabaseSave(false)}
-            disabled={saving}
-            className="bg-green-600 hover:bg-green-700 text-white px-10 py-2.5 font-semibold text-sm shadow-sm gap-2"
-          >
-            <Save className="w-4 h-4" />
-            {saving ? 'Saving...' : 'Save'}
-          </Button>
-          {onNext && (
-            <Button
-              onClick={async () => {
-                await handleDatabaseSave(false);
-                onNext();
-              }}
-              disabled={saving}
-              className="bg-blue-600 hover:bg-blue-700 text-white px-10 py-2.5 font-semibold text-sm shadow-sm gap-2"
-            >
-              <Save className="w-4 h-4" />
-              {saving ? 'Saving...' : 'Save & Next'}
-            </Button>
-          )}
-        </div>
-      )}
       {/* REPLACE CORE FROM READY STOCK MODAL */}
       {isReplaceModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 no-print">
@@ -1701,6 +1687,6 @@ export function SecondaryProtectionReport({
         </div>
       )}
       {failModalJSX}
-    </div>
+    </div></ResponsiveReport>
   );
 }

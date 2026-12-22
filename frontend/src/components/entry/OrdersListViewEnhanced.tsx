@@ -1,3 +1,6 @@
+import { formatDate } from '@/utils/formatDate';
+import { useRouteState } from '../../utils/useRouteState';
+import { routeOrder } from '../../utils/routeData';
 import { useState, useEffect, useRef } from 'react';
 import axios from '@/utils/axiosConfig';
 import useSWR from 'swr';
@@ -69,27 +72,15 @@ interface OrdersListViewEnhancedProps {
 }
 
 export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, onEditOrder }: OrdersListViewEnhancedProps) {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedStatus, setSelectedStatus] = useState<string>('all');
-  const [activeTab, setActiveTab] = useState<string>('all');
-  const [selectedOrder, _setSelectedOrder] = useState<Order | null>(null);
+  const [searchQuery, setSearchQuery] = useRouteState("order-search", "", {replace: true});
+  const [isActionPending, setIsActionPending] = useState(false);
+  const [selectedStatus, setSelectedStatus] = useRouteState<string>("order-status", "all", {replace: true});
+  const [activeTab, setActiveTab] = useRouteState<string>("order-type", "all", {replace: true});
+  const [selectedOrder, setSelectedOrder, orderRoute] = useRouteState<Order | null>("order", null, {load: routeOrder});
+  const isRestoring = orderRoute.loading;
   
-  // True when we know we need to restore from sessionStorage — prevents the Orders List flash
-  const [isRestoring, setIsRestoring] = useState<boolean>(
-    () => !!sessionStorage.getItem('admin_selectedOrderId')
-  );
-
   const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(null);
   const scrollAttempted = useRef(false);
-
-  const setSelectedOrder = (order: Order | null) => {
-    _setSelectedOrder(order);
-    if (order) {
-      sessionStorage.setItem('admin_selectedOrderId', order._id);
-    } else {
-      sessionStorage.removeItem('admin_selectedOrderId');
-    }
-  };
 
   const [expandedOrders, setExpandedOrders] = useState<Set<string>>(new Set());
   const [orders, setOrders] = useState<Order[]>([]);
@@ -121,7 +112,7 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
   const skip = page * limit;
   const endpoint = `/admin/orders?paginated=true&limit=${limit}&skip=${skip}&search=${encodeURIComponent(debouncedSearch)}&status=${encodeURIComponent(selectedStatus)}&type=${encodeURIComponent(activeTab)}`;
 
-  const { data, error, isLoading } = useSWR(endpoint, fetcher, {
+  const { data, error, isLoading, mutate } = useSWR(endpoint, fetcher, {
     keepPreviousData: true
   });
 
@@ -148,63 +139,30 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
     }
   }, [data, page]);
 
-  const fetchOrders = () => {
-    // Legacy fallback wrapper if needed
-  };
+  const fetchOrders = () => mutate();
 
   const handleDelete = async (orderId: string, event: React.MouseEvent) => {
     event.stopPropagation();
+    if (isActionPending) return;
     if (!window.confirm("Are you sure you want to delete this order? All associated transformer units will also be deleted.")) return;
 
+    setIsActionPending(true);
     try {
       const response = await axios.delete(`/orders/${orderId}`, {
         withCredentials: true
       });
       if (response.data.success) {
+        setOrders(prev => prev.filter(order => order._id !== orderId));
         toast.success("Order deleted successfully");
-        fetchOrders();
+        await fetchOrders();
       }
     } catch (error) {
       console.error("Error deleting order:", error);
       toast.error("Failed to delete order");
+    } finally {
+      setIsActionPending(false);
     }
   };
-
-  useEffect(() => {
-    fetchOrders();
-  }, []);
-
-  // Restore selected order after returning from report page
-  useEffect(() => {
-    const savedId = sessionStorage.getItem('admin_selectedOrderId');
-    if (savedId) {
-      const match = orders.find(o => o._id === savedId);
-      if (match) {
-        _setSelectedOrder(match);
-        setIsRestoring(false);
-      } else {
-        axios.get(`/orders/${savedId}`, { withCredentials: true })
-          .then(res => {
-            if (res.data?.success && res.data.data) {
-              const fetched = {
-                ...res.data.data,
-                orderId: res.data.data.jobId || res.data.data.orderId || 'N/A'
-              };
-              _setSelectedOrder(fetched);
-            }
-          })
-          .catch(err => {
-            console.error("Failed to restore selected order:", err);
-            sessionStorage.removeItem('admin_selectedOrderId');
-          })
-          .finally(() => {
-            setIsRestoring(false);
-          });
-      }
-    } else {
-      setIsRestoring(false);
-    }
-  }, [orders]);
 
   // Handle auto-scroll and highlight when navigating from notifications
   useEffect(() => {
@@ -235,17 +193,22 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
 
   const handleApprove = async (orderId: string, event: React.MouseEvent) => {
     event.stopPropagation();
+    if (isActionPending) return;
+    setIsActionPending(true);
     try {
       const response = await axios.put(`/orders/${orderId}/approve`, {}, {
         withCredentials: true
       });
       if (response.data.success) {
+        setOrders(prev => prev.map(order => order._id === orderId ? { ...order, isApproved: true, status: "In Progress" } : order));
         toast.success("Order Approved & Units Generated");
-        fetchOrders();
+        await fetchOrders();
       }
     } catch (error) {
       console.error("Error approving order:", error);
       toast.error("Failed to approve order");
+    } finally {
+      setIsActionPending(false);
     }
   };
 
@@ -260,6 +223,7 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
   };
 
   const getMappedStatus = (status: string, transformerType?: string) => {
+    if (status === 'COMPLETED') return 'Completed';
     if (status === 'Core Testing Completed') {
       return 'In Progress';
     }
@@ -304,7 +268,7 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
         order={{
           ...selectedOrder,
           id: selectedOrder._id,
-          orderDate: new Date(selectedOrder.createdAt).toLocaleDateString()
+          orderDate: formatDate(new Date(selectedOrder.createdAt))
         }}
         onBack={() => setSelectedOrder(null)}
       />
@@ -436,7 +400,7 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
                                   <p className="text-xs text-gray-500 mb-1">Order Date</p>
                                   <div className="flex items-center gap-1">
                                     <Calendar className="w-4 h-4 text-gray-400" />
-                                    <span className="text-sm">{new Date(order.createdAt).toLocaleDateString()}</span>
+                                    <span className="text-sm">{formatDate(new Date(order.createdAt))}</span>
                                   </div>
                                 </div>
 
@@ -452,6 +416,7 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
                                   <Button
                                     size="sm"
                                     className="app-order-approve bg-green-600 hover:bg-green-700"
+                                    disabled={isActionPending}
                                     onClick={(e) => handleApprove(order._id, e)}
                                   >
                                     <CheckCircle className="w-4 h-4 mr-2" />
@@ -475,6 +440,8 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
                                       <Button
                                         variant="outline"
                                         size="sm"
+                                        aria-label={"Edit order " + order.orderId}
+                                        disabled={!onEditOrder}
                                         className="text-blue-600 border-blue-200 hover:bg-blue-50"
                                         onClick={(e) => {
                                           e.stopPropagation();
@@ -487,6 +454,8 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
                                         variant="outline"
                                         size="sm"
                                         className="text-red-600 border-red-200 hover:bg-red-50"
+                                        disabled={isActionPending}
+                                        aria-label={"Delete order " + order.orderId}
                                         onClick={(e) => handleDelete(order._id, e)}
                                       >
                                         <Trash2 className="w-4 h-4" />

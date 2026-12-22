@@ -501,7 +501,7 @@ export function AfterPrimaryCoreSelection({
               </div>
             </div>
             <Button
-              className="bg-red-600 hover:bg-red-700 text-white gap-2 px-8 py-6 text-lg font-bold shadow-lg"
+              className="bg-[#003a70] hover:bg-[#002a50] text-white gap-2 px-8 py-6 text-lg font-bold shadow-lg"
               onClick={handleStrictApproval}
             >
               Request Strict Approval

@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import React from 'react';
 import logoImage from '../../assets/d4d1bc6f9b0c444f1821bbe84a4da57caf7080d2.png';
 import { ImageWithFallback } from '../figma/ImageWithFallback';
@@ -15,7 +16,7 @@ export const ReportHeader: React.FC<ReportHeaderProps> = ({
     title,
     orderId = '',
     clientName = '',
-    reportDate = new Date().toLocaleDateString(),
+    reportDate = formatDate(new Date()),
     batchId = '',
     tataRef = ''
 }) => {

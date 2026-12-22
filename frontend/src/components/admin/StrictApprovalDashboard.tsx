@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { useState, useEffect } from 'react';
 import axios from '@/utils/axiosConfig';
 import { Card } from '../ui/card';
@@ -220,7 +221,7 @@ export function StrictApprovalDashboard() {
                                 <div className="grid grid-cols-2 gap-2 text-sm">
                                     <p><span className="text-gray-500">Client:</span> {selectedRequest.clientName}</p>
                                     <p><span className="text-gray-500">Job No:</span> {selectedRequest.jobId}</p>
-                                    <p><span className="text-gray-500">Requested:</span> {new Date(selectedRequest.createdAt).toLocaleDateString()}</p>
+                                    <p><span className="text-gray-500">Requested:</span> {formatDate(new Date(selectedRequest.createdAt))}</p>
                                     <p><span className="text-gray-500">By:</span> {selectedRequest.requestedBy}</p>
                                 </div>
                             </div>

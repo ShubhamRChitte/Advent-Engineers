@@ -1,4 +1,6 @@
-import { useState, useEffect } from 'react';
+import { LoadState } from '../common/LoadState';
+import { useRouteState } from '../../utils/useRouteState';
+import { useState, useEffect, useMemo } from 'react';
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,21 +15,25 @@ interface PreTestBatchModuleProps {
   onBack: () => void;
   user?: any;
   initialBatch?: any;
+  defaultCoreType?: 'Metering' | 'Protection' | 'PS';
+  defaultCount?: number;
 }
 
 type Step = 'BATCH_CREATION' | 'TESTING';
 
-export function PreTestBatchModule({ onBack, user, initialBatch }: PreTestBatchModuleProps) {
+export function PreTestBatchModule({ onBack, user, initialBatch, defaultCoreType = "Metering", defaultCount = 10 }: PreTestBatchModuleProps) {
+  const [routeBatchId, setRouteBatchId] = useRouteState<string | null>('batch', initialBatch?.batchId || null);
   const [currentStep, setCurrentStep] = useState<Step>('BATCH_CREATION');
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false), [loadAttempt, setLoadAttempt] = useState(0);
   
   // Batch State
   const [batchData, setBatchData] = useState({
     batchId: '',
     vendorName: '',
     vendorId: '',
-    coreType: 'Metering' as 'Metering' | 'Protection' | 'PS',
-    numberOfCores: '10',
+    coreType: defaultCoreType,
+    numberOfCores: String(defaultCount),
     turns: '10',
     discardedCoreIds: [] as string[],
     status: ''
@@ -52,12 +58,14 @@ export function PreTestBatchModule({ onBack, user, initialBatch }: PreTestBatchM
 
   useEffect(() => {
     const fetchVendors = async () => {
+      setLoadError(false);
       try {
         const res = await axios.get(`/core-vendors`);
         if (res.data.success) {
           setVendors(res.data.data);
         }
       } catch (err) {
+        setLoadError(true);
         console.error("Failed to fetch vendors", err);
       }
     };
@@ -76,7 +84,15 @@ export function PreTestBatchModule({ onBack, user, initialBatch }: PreTestBatchM
       });
       setCurrentStep('TESTING');
     }
-  }, [initialBatch]);
+  }, [initialBatch, loadAttempt]);
+
+  useEffect(() => {
+    if (!routeBatchId || initialBatch || batchData.batchId === routeBatchId) return;
+    axios.get('/pre-test-batches/' + encodeURIComponent(routeBatchId)).then(({data}) => {
+      setBatchData({...data, numberOfCores: String(data.numberOfCores)});
+      setCurrentStep('TESTING');
+    }).catch(() => setLoadError(true));
+  }, [routeBatchId, initialBatch, loadAttempt]);
 
   const [customTurns, setCustomTurns] = useState('');
 
@@ -119,6 +135,7 @@ export function PreTestBatchModule({ onBack, user, initialBatch }: PreTestBatchM
 
       // CoreTestingForm renders Configuration screen first (Metering/Protection/PS config),
       // then transitions to the testing table — exactly like order-based Core Tracking
+      setRouteBatchId(response.data.batchId);
       setCurrentStep('TESTING');
       toast.success(`Batch ${response.data.batchId} created! Configure testing parameters.`);
     } catch (error: any) {
@@ -128,12 +145,26 @@ export function PreTestBatchModule({ onBack, user, initialBatch }: PreTestBatchM
     }
   };
 
+  const virtualOrder = useMemo(() => ({
+      _id: batchData.batchId,
+      jobId: batchData.batchId,
+      clientName: `PRE-TEST: ${batchData.vendorName}`,
+      transformerQuantity: Number(batchData.numberOfCores) || 0,
+      quantity: Number(batchData.numberOfCores) || 0,
+      coreDetails: [{ coreType: batchData.coreType, type: batchData.coreType }],
+      status: 'In Progress',
+      priority: 'Normal'
+    }), [batchData.batchId, batchData.coreType, batchData.vendorName, batchData.numberOfCores]);
+
+  if (loadError) return <LoadState error onRetry={() => setLoadAttempt(value => value + 1)} subject="batch details and vendors" />;
+  if (routeBatchId && !batchData.batchId) return <LoadState loading subject="batch details" />;
+
   // ============ STEP 1: BATCH CREATION ============
   if (currentStep === 'BATCH_CREATION') {
     return (
       <div className="max-w-4xl mx-auto space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
         <div className="flex items-center gap-4 mb-2">
-          <Button variant="ghost" size="icon" onClick={onBack}>
+          <Button variant="ghost" size="icon" aria-label="Back" onClick={onBack}>
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div>
@@ -278,7 +309,7 @@ export function PreTestBatchModule({ onBack, user, initialBatch }: PreTestBatchM
             <ol className="list-decimal list-inside space-y-1">
               <li>Create batch → Configure testing parameters (BSAT, dimensions)</li>
               <li>Perform core testing using the standard testing interface</li>
-              <li><strong>PASS</strong> cores → automatically added to Ready Stock</li>
+              <li><strong>PASS</strong> cores → released to Ready Stock after batch approval</li>
               <li><strong>FAIL</strong> cores → marked for Return to Vendor</li>
             </ol>
           </div>
@@ -299,16 +330,7 @@ export function PreTestBatchModule({ onBack, user, initialBatch }: PreTestBatchM
 
     // Construct a "virtual order" object that CoreTestingForm can consume
     // It only uses: _id, jobId, clientName, transformerQuantity, quantity, coreDetails
-    const virtualOrder: any = {
-      _id: batchData.batchId,
-      jobId: batchData.batchId,
-      clientName: `PRE-TEST: ${batchData.vendorName}`,
-      transformerQuantity: numCores,
-      quantity: numCores,
-      coreDetails: [{ coreType: batchData.coreType, type: batchData.coreType }],
-      status: 'In Progress',
-      priority: 'Normal'
-    };
+
 
     return (
       <div className="animate-in fade-in duration-500">
@@ -316,6 +338,7 @@ export function PreTestBatchModule({ onBack, user, initialBatch }: PreTestBatchM
           order={virtualOrder}
           coreType={batchData.coreType}
           onBack={() => {
+            setRouteBatchId(null);
             setCurrentStep('BATCH_CREATION');
             onBack(); // Return to Ready Stock list
           }}

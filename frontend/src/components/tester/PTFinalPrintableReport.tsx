@@ -1,3 +1,5 @@
+import { formatDate } from '@/utils/formatDate';
+import { formatVoltage } from '@/utils/formatVoltage';
 import React from 'react';
 
 interface PTFinalPrintableReportProps {
@@ -450,7 +452,7 @@ export function PTFinalPrintableReport({
               </td>
               <td style={{ textAlign: 'right' }}>
                 Date :&nbsp;
-                <span style={{ minWidth: '80px', textAlign: 'center' }}>{reportData?.date || new Date().toLocaleDateString('en-GB')}</span>
+                <span style={{ minWidth: '80px', textAlign: 'center' }}>{reportData?.date || formatDate(new Date())}</span>
               </td>
             </tr>
           </tbody>
@@ -468,7 +470,7 @@ export function PTFinalPrintableReport({
             <tbody>
               <tr>
                 <td style={{ width: '25%', fontWeight: 'bold' }}>Specification</td>
-                <td style={{ width: '25%', background: '#fafafa' }}>{order?.voltageRating || '11'} KV PT</td>
+                <td style={{ width: '25%', background: '#fafafa' }}>{formatVoltage(order?.voltageRating || order?.nominalSystemVoltage)} PT</td>
                 <td style={{ width: '25%', fontWeight: 'bold' }}>Type 1</td>
                 <td style={{ width: '25%', background: '#fafafa' }}>{order?.indoorOutdoor || 'N/A'}</td>
               </tr>

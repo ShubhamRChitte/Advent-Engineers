@@ -4,6 +4,7 @@ const { isAuthenticated } = require('../middlewares/authMiddleware');
 const { PTInspectionBatchModel } = require('../models/PTInspectionBatchModel');
 const { TransformerModel } = require('../models/TransformerModel');
 const { CounterModel } = require('../models/CounterModel');
+const { inspectionQuery } = require('../utils/inspectionEligibility');
 
 // ── Helper: Generate batch number INS-PT-YYYY-NNN ──────────────────────────
 async function generatePTBatchNumber() {
@@ -42,6 +43,12 @@ router.post('/batches', isAuthenticated, async (req, res) => {
       return res.status(400).json({ success: false, message: 'At least one transformer is required.' });
     }
 
+    const eligible = await TransformerModel.find({
+      ...await inspectionQuery("PT"), uniqueId: { $in: transformers.map(t => t.transformerId) }
+    }).populate("orderId").lean();
+    if (eligible.length !== transformers.length) {
+      return res.status(400).json({ success: false, message: "Select distinct, approved PT transformers only." });
+    }
     const batchNumber = await generatePTBatchNumber();
     const createdBy = req.user?.name || req.user?.fullName || 'PT Tester';
 
@@ -49,11 +56,11 @@ router.post('/batches', isAuthenticated, async (req, res) => {
       batchNumber,
       createdBy,
       status: 'In Progress',
-      transformers: transformers.map(t => ({
-        transformerId: t.transformerId,
-        jobId:         t.jobId || '',
-        customerName:  t.customerName || '',
-        orderId:       t.orderId || null,
+      transformers: eligible.map(t => ({
+        transformerId: t.uniqueId,
+        jobId:         t.orderId.jobId,
+        customerName:  t.orderId.clientName,
+        orderId:       t.orderId._id,
         status:        'Pending',
         reportData:    {}
       }))
@@ -91,12 +98,7 @@ router.get('/available-transformers', isAuthenticated, async (req, res) => {
     const { q = '', excludeBatchId } = req.query;
 
     // 1. Build base query — transformers that have completed PT testing
-    const baseQuery = {
-      $or: [
-        { 'testHistory.pt_test': { $exists: true, $ne: {} } },
-        { 'testHistory.pt_test.status': 'Completed' }
-      ]
-    };
+    const baseQuery = await inspectionQuery('PT');
 
     // 2. Text search across uniqueId, jobId
     if (q.trim()) {

@@ -31,16 +31,29 @@ for (const type of ['CT', 'PT']) {
     await page.getByPlaceholder('e.g., 15 VA').fill('15');
     await submit.click();
     await expect(page.getByRole('heading', { name: 'Assign Testing - Worker Assignment', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to Order Form', exact: true }).click();
+    await expect(page.getByPlaceholder('Enter client name')).toHaveValue('UI ' + type + ' Release Customer');
+    await expect(page.getByPlaceholder('e.g., 15 VA')).toHaveValue('15');
+    await submit.click();
     const workers = type === 'CT' ? ['Core Tester One', 'Secondary Tester One', 'Primary Tester One', 'Final Tester One'] : ['PT Pretester One', 'PT Tester One'];
     for (const [index, worker] of workers.entries()) {
       await page.getByRole('heading', { name: worker, exact: true }).click();
       await page.getByPlaceholder('0', { exact: true }).fill('1');
+      if (index === 0) {
+        await page.getByRole('button', { name: 'Back to Order Form', exact: true }).click();
+        await submit.click();
+        await expect(page.getByPlaceholder('0', { exact: true })).toHaveValue('1');
+      }
       if (index < workers.length - 1) {
         await page.getByRole('button', { name: 'Next Test', exact: true }).click();
       }
     }
     await page.getByRole('button', { name: 'Complete Assignment', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Order Summary', exact: true })).toBeVisible();
+    await expect(page.getByText('Tests Assigned', { exact: true }).locator('..')).toContainText(workers.length + '/' + workers.length);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Order Summary', exact: true })).toBeVisible();
+    await expect(page.getByText('Tests Assigned', { exact: true }).locator('..')).toContainText(workers.length + '/' + workers.length);
     const savedResponse = page.waitForResponse(r => r.url().endsWith('/api/create-order') && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'Save Order', exact: true }).click();
     const response = await savedResponse;
@@ -55,9 +68,11 @@ for (const type of ['CT', 'PT']) {
     await loginViaUI(page, 'ADM001');
     await adminPage(page, 'Orders & Stock', 'View Orders', 'Orders List');
     await page.getByPlaceholder('Search by Order ID, Client Name, or Transformer').fill(order.jobId);
+    const orderCard = page.locator('main [id^="order-"]').filter({ hasText: order.jobId });
     const approvedResponse = page.waitForResponse(r => r.url().endsWith(`/orders/${order._id}/approve`));
-    await page.getByRole('button', { name: 'Approve', exact: true }).click();
+    await orderCard.getByRole('button', { name: 'Approve', exact: true }).click();
     expect((await approvedResponse).status()).toBe(200);
+    await expect(orderCard.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Orders List', exact: true })).toBeVisible();
     const persisted = (await api(page.request, 'get', `/orders/${order._id}`)).data;

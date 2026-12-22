@@ -1,5 +1,7 @@
+import { useRouteState } from '../../utils/useRouteState';
 import { useState, useEffect } from 'react';
 import axios from '../../utils/axiosConfig';
+import { reportDateRange } from '../../utils/reportDateRange';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
@@ -31,15 +33,7 @@ interface ReportsModuleProps {
 }
 
 export function ReportsModule({ fromAdmin = false }: ReportsModuleProps) {
-  const [selectedClient, setSelectedClient] = useState<Client | null>(() => {
-    try {
-      const saved = sessionStorage.getItem('admin_reports_selectedClient');
-      return saved ? JSON.parse(saved) : null;
-    } catch (e) {
-      console.error('Error parsing selectedClient from sessionStorage', e);
-      return null;
-    }
-  });
+  const [selectedClient, setSelectedClient] = useRouteState<Client | null>("client", null, {load: async id => { const {data} = await axios.get("/orders/clients/stats"); return data.clients.find((client: Client) => client.id === id); }, clear: ["order", "unit"]});
 
   useEffect(() => {
     if (selectedClient) {
@@ -50,34 +44,29 @@ export function ReportsModule({ fromAdmin = false }: ReportsModuleProps) {
       sessionStorage.removeItem('admin_reports_selectedClient');
     }
   }, [selectedClient]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [dateFilter, setDateFilter] = useState<'3months' | '1month' | 'custom'>('3months');
-  const [customDateFrom, setCustomDateFrom] = useState('');
-  const [customDateTo, setCustomDateTo] = useState('');
+  const [searchQuery, setSearchQuery] = useRouteState("report-search", "", {replace: true});
+  const [dateFilter, setDateFilter] = useRouteState<"3months" | "1month" | "custom">("report-period", "3months", {replace: true});
+  const [customDateFrom, setCustomDateFrom] = useRouteState("report-from", "", {replace: true});
+  const [customDateTo, setCustomDateTo] = useRouteState("report-to", "", {replace: true});
 
   const [clients, setClients] = useState<Client[]>([]); // Initialize as empty array
   const [loading, setLoading] = useState(true);
 
-  // Fetch client stats on mount
+  const [loadError, setLoadError] = useState(false);
+  const [reload, setReload] = useState(0);
+  const range = reportDateRange(dateFilter, customDateFrom, customDateTo);
+  const invalidRange = !range.from || !range.to || range.from > range.to;
   useEffect(() => {
-    const fetchClientStats = async () => {
-      try {
-        const response = await axios.get(`/orders/clients/stats`);
-        const data = response.data;
-        if (data.success) {
-          setClients(data.clients);
-        }
-      } catch (error) {
-        console.error("Error fetching client reports:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchClientStats();
-  }, []);
-
-  // const clients: Client[] = [ ... ]; // Logic replaced by API call
+    if (invalidRange) { setClients([]); setLoading(false); return; }
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadError(false);
+    axios.get('/orders/clients/stats', { params: range, signal: controller.signal })
+      .then(response => setClients(response.data.clients))
+      .catch(() => { if (!controller.signal.aborted) setLoadError(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [range.from, range.to, invalidRange, reload]);
 
   const filteredClients = clients.filter((client) =>
     client.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -114,6 +103,9 @@ export function ReportsModule({ fromAdmin = false }: ReportsModuleProps) {
         <p className="text-gray-500 mt-1">View and manage test reports for all clients</p>
       </div>
 
+      {loading && <p role="status">Loading client reports...</p>}
+      {loadError && <div role="alert">Unable to load client reports. <Button variant="outline" onClick={() => setReload(value => value + 1)}>Retry</Button></div>}
+      <p className="text-sm text-gray-500">Counts and clients below use the selected order creation period (UTC).</p>
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card className="p-4 bg-gradient-to-br from-blue-50 to-blue-100 border-blue-200">
@@ -208,18 +200,24 @@ export function ReportsModule({ fromAdmin = false }: ReportsModuleProps) {
           {dateFilter === 'custom' && (
             <div className="flex gap-3 items-center">
               <div>
-                <label className="text-xs text-gray-600 mb-1 block">From Date</label>
+                <label htmlFor="report-from" className="text-xs text-gray-600 mb-1 block">From Date</label>
                 <Input
                   type="date"
+                  id="report-from"
+                  max={customDateTo || undefined}
+                  aria-invalid={invalidRange}
                   value={customDateFrom}
                   onChange={(e) => setCustomDateFrom(e.target.value)}
                   className="h-10"
                 />
               </div>
               <div>
-                <label className="text-xs text-gray-600 mb-1 block">To Date</label>
+                <label htmlFor="report-to" className="text-xs text-gray-600 mb-1 block">To Date</label>
                 <Input
                   type="date"
+                  id="report-to"
+                  min={customDateFrom || undefined}
+                  aria-invalid={invalidRange}
                   value={customDateTo}
                   onChange={(e) => setCustomDateTo(e.target.value)}
                   className="h-10"
@@ -238,11 +236,13 @@ export function ReportsModule({ fromAdmin = false }: ReportsModuleProps) {
         </div>
       </Card>
 
+      {dateFilter === 'custom' && invalidRange && <p role="alert" className="text-sm text-red-700">Select both dates, with From on or before To.</p>}
       {/* Search Bar */}
       <div className="relative">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
         <Input
           className="pl-10 h-12"
+          aria-label="Search clients"
           placeholder="Search clients by name or contact number..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
@@ -289,6 +289,7 @@ export function ReportsModule({ fromAdmin = false }: ReportsModuleProps) {
               {/* View Reports Button */}
               <Button
                 className="w-full bg-blue-600 hover:bg-blue-700 gap-2"
+                disabled={loading || loadError || invalidRange}
                 onClick={() => setSelectedClient(client)}
               >
                 View Reports
@@ -299,7 +300,7 @@ export function ReportsModule({ fromAdmin = false }: ReportsModuleProps) {
         ))}
       </div>
 
-      {filteredClients.length === 0 && (
+      {!loading && !loadError && !invalidRange && filteredClients.length === 0 && (
         <Card className="p-12">
           <div className="text-center text-gray-500">
             <Search className="w-12 h-12 mx-auto mb-2 text-gray-400" />

@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { useState } from 'react';
 import { Button } from '../ui/button';
 import { ArrowLeft, PlayCircle, RotateCcw, FileText, CheckCircle2, Loader2 } from 'lucide-react';
@@ -94,7 +95,7 @@ export function InspectionBatchDetailView({ batch, type, onBack, onOpenReport, o
             </div>
             <p style={{ fontSize: '13px', color: '#6b7280', marginTop: '4px' }}>
               Created by <strong style={{ color: '#374151' }}>{localBatch.createdBy}</strong> on{' '}
-              {new Date(localBatch.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+              {formatDate(new Date(localBatch.createdAt))}
             </p>
           </div>
           <div style={{ textAlign: 'right' }}>

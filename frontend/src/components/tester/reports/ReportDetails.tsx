@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { useState, useRef } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import { Card } from '../../ui/card';
@@ -88,7 +89,7 @@ export function ReportDetails({ transformer, onBack }: ReportDetailsProps) {
                             <div>
                                 <p className="text-sm text-gray-500">Completion Date</p>
                                 <p className="font-medium">
-                                    {history.timestamp ? new Date(history.timestamp).toLocaleDateString() : 'N/A'}
+                                    {history.timestamp ? formatDate(new Date(history.timestamp)) : 'N/A'}
                                 </p>
                             </div>
                         </div>

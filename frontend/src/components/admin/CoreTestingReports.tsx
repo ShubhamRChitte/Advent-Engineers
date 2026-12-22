@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
@@ -108,7 +109,7 @@ export function CoreTestingReports() {
                     </Badge>
                   </td>
                   <td className="p-3">{report.testedBy}</td>
-                  <td className="p-3 text-center">{new Date(report.testDate).toLocaleDateString()}</td>
+                  <td className="p-3 text-center">{formatDate(new Date(report.testDate))}</td>
                   <td className="p-3">
                     <div className="flex items-center justify-end gap-2">
                       <Button variant="ghost" size="sm">

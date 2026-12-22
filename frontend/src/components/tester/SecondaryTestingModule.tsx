@@ -1,3 +1,5 @@
+import { useRouteState } from '../../utils/useRouteState';
+import { routeOrder, routeTransformer } from '../../utils/routeData';
 import { useState, useEffect } from 'react';
 import axios from '@/utils/axiosConfig';
 import { Clock, RefreshCw } from 'lucide-react';
@@ -34,13 +36,13 @@ interface SecondaryTestingModuleProps {
 }
 
 export function SecondaryTestingModule({ userName }: SecondaryTestingModuleProps) {
-  const [currentView, setCurrentView] = useState<ViewType>('orders');
-  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
-  const [selectedTransformer, setSelectedTransformer] = useState<Transformer | null>(null);
-  const [selectedCoreNumber, setSelectedCoreNumber] = useState<number>(0);
-  const [selectedCoreType, setSelectedCoreType] = useState<ReportType>('metering');
-  const [enteredCoreId, setEnteredCoreId] = useState<string>('');
-  const [selectedAccuracyClass, setSelectedAccuracyClass] = useState<string | undefined>(undefined);
+  const [currentView, setCurrentView] = useRouteState<ViewType>("test-step", 'orders');
+  const [selectedOrder, setSelectedOrder] = useRouteState<Order | null>("order", null, {load: routeOrder, clear: ["unit", "test-step", "core-number", "core-type", "core-id", "core-class", "core"]});
+  const [selectedTransformer, setSelectedTransformer] = useRouteState<Transformer | null>("unit", null, {load: routeTransformer, id: value => value?.uniqueId || "", clear: ["core", "core-number", "core-type", "core-id", "core-class"]});
+  const [selectedCoreNumber, setSelectedCoreNumber] = useRouteState<number>("core-number", 0);
+  const [selectedCoreType, setSelectedCoreType] = useRouteState<ReportType>("core-type", 'metering');
+  const [enteredCoreId, setEnteredCoreId] = useRouteState<string>("core-id", '');
+  const [selectedAccuracyClass, setSelectedAccuracyClass] = useRouteState<string | undefined>("core-class", undefined);
   const [refreshTrigger, setRefreshTrigger] = useState<number>(0);
 
   // ── CT Delay Timer ──────────────────────────────────────────────────

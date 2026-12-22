@@ -1,3 +1,5 @@
+import { LoadState } from '../common/LoadState';
+import { useRouteState } from '../../utils/useRouteState';
 import { useState, useEffect } from 'react';
 import useSWR from 'swr';
 import { Card } from "@/components/ui/card";
@@ -52,15 +54,23 @@ const fetcher = (url: string) => {
 };
 
 export default function ReadyStockView() {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useRouteState('stock-search', '', {replace:true});
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [view, setView] = useState<'list' | 'pre-test' | 'individual-test'>('list');
-  const [activeTab, setActiveTab] = useState<'Batches' | 'Individual Cores' | 'Available' | 'History'>('Batches');
-  const [availableFilter, setAvailableFilter] = useState<'All' | 'Metering' | 'PS' | 'Protection'>('All');
-  const [historyFilter, setHistoryFilter] = useState<'All' | 'Metering' | 'PS' | 'Protection'>('All');
-  const [historyStatusFilter, setHistoryStatusFilter] = useState<'All' | 'used' | 'reserved'>('All');
-  const [resumingBatch, setResumingBatch] = useState<PreTestBatch | null>(null);
-  const [individualTestingCore, setIndividualTestingCore] = useState<ReadyTransformer | null>(null);
+  const [view, setView] = useRouteState<"list" | "pre-test" | "individual-test">("stock-step", "list");
+  const [activeTab, setActiveTab] = useRouteState<"Batches" | "Individual Cores" | "Available" | "History">("stock-tab", "Batches", {replace: true});
+  const [availableFilter, setAvailableFilter] = useRouteState<'All' | 'Metering' | 'PS' | 'Protection'>('stock-type', 'All', {replace:true});
+  const [historyFilter, setHistoryFilter] = useRouteState<'All' | 'Metering' | 'PS' | 'Protection'>('stock-history-type', 'All', {replace:true});
+  const [historyStatusFilter, setHistoryStatusFilter] = useRouteState<'All' | 'used' | 'reserved'>('stock-history-status', 'All', {replace:true});
+  const [resumingBatch, setResumingBatch] = useRouteState<PreTestBatch | null>("batch", null, {id: value => value!.batchId, load: async id => (await axios.get("/pre-test-batches/" + encodeURIComponent(id))).data});
+  const [individualTestingCore, setIndividualTestingCore, coreRoute] = useRouteState<ReadyTransformer | null>('stock-core', null, {
+    id: value => value!.coreId,
+    load: async id => {
+      const {data} = await axios.get('/ready-transformers', {params:{paginated:true, search:id, createdFrom:'REUSE'}});
+      const core = data.data.find((item: ReadyTransformer) => item.coreId === id);
+      if (!core) throw new Error('Core unavailable');
+      return core;
+    }
+  });
 
   // Pagination state
   const [batchPage, setBatchPage] = useState(1);
@@ -79,22 +89,20 @@ export default function ReadyStockView() {
   // Reset pagination on tab change
   useEffect(() => {
     setStockPage(1);
-    setSearch('');
-    setDebouncedSearch('');
   }, [activeTab, availableFilter, historyFilter, historyStatusFilter]);
 
   // SWR Hooks
-  const { data: analytics, mutate: mutateAnalytics } = useSWR(
+  const { data: analytics, error: analyticsError, mutate: mutateAnalytics } = useSWR(
     `/ready-transformers/analytics`, 
     fetcher
   );
 
-  const { data: batchesData, mutate: mutateBatches, isLoading: isBatchesLoading } = useSWR(
+  const { data: batchesData, error: batchesError, mutate: mutateBatches, isLoading: isBatchesLoading } = useSWR(
     `/pre-test-batches?paginated=true&limit=${batchPage * 20}&search=${encodeURIComponent(debouncedSearch)}`,
     fetcher
   );
 
-  const { data: individualCountData, mutate: mutateIndividualCount } = useSWR(
+  const { data: individualCountData, error: individualError, mutate: mutateIndividualCount } = useSWR(
     `/ready-transformers?createdFrom=REUSE`,
     fetcher
   );
@@ -113,7 +121,7 @@ export default function ReadyStockView() {
     stockQueryUrl = `/ready-transformers?paginated=true&limit=${stockPage * 20}${filterStatus}${filterType}&search=${encodeURIComponent(debouncedSearch)}`;
   }
 
-  const { data: stockData, mutate: mutateStock, isLoading: isStockLoading } = useSWR(
+  const { data: stockData, error: stockError, mutate: mutateStock, isLoading: isStockLoading } = useSWR(
     stockQueryUrl,
     fetcher
   );
@@ -161,6 +169,7 @@ export default function ReadyStockView() {
     );
   }
 
+  if (view === 'individual-test' && (coreRoute.loading || coreRoute.error)) return <LoadState loading={coreRoute.loading} error={coreRoute.error} onRetry={() => window.location.reload()} subject="stock core" />;
   if (view === 'individual-test' && individualTestingCore) {
     const rawType = (individualTestingCore.coreType || 'Metering').toLowerCase();
     const normalizedCoreType: 'Metering' | 'Protection' | 'PS' = rawType.includes('ps')
@@ -243,6 +252,7 @@ export default function ReadyStockView() {
     }
   };
 
+  if (analyticsError || batchesError || individualError || stockError) return <LoadState error onRetry={handleManualRefresh} subject="ready stock" />;
   return (
     <div className="p-6 space-y-6">
       {/* Header & Top Actions */}

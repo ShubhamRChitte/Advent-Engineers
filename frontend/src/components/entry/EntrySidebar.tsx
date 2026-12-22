@@ -1,4 +1,4 @@
-import { LayoutDashboard, PlusCircle, Users, List, FileText, Building2 } from 'lucide-react';
+import { LayoutDashboard, PlusCircle, List, FileText, Building2 } from 'lucide-react';
 import logoImage from 'figma:asset/9d5dbd3020690d903579eb3ff66bac216cd36f83.png';
 import { ImageWithFallback } from '../figma/ImageWithFallback';
 
@@ -10,7 +10,6 @@ interface EntrySidebarProps {
 export function EntrySidebar({ activeView, setActiveView }: EntrySidebarProps) {
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'employees', label: 'Employees', icon: Users },
     { id: 'add-order', label: 'Add Order', icon: PlusCircle },
     { id: 'orders-list', label: 'View Orders', icon: List },
     { id: 'vendors', label: 'Core Vendors', icon: Building2 },

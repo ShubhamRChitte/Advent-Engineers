@@ -1,3 +1,6 @@
+import { LoadState } from '../common/LoadState';
+import { useRouteState } from '../../utils/useRouteState';
+import { formatDate } from '@/utils/formatDate';
 import { useState, useEffect } from 'react';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
@@ -37,12 +40,13 @@ export function PTAssignedOrders({
   setActiveTab: externalSetActiveTab
 }: PTAssignedOrdersProps) {
   const [orders, setOrders] = useState<Order[]>([]);
+  const [loadError, setLoadError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [internalActiveTab, setInternalActiveTab] = useState<'active' | 'completed'>('active');
   const activeTab = externalActiveTab !== undefined ? externalActiveTab : internalActiveTab;
   const setActiveTab = externalSetActiveTab !== undefined ? externalSetActiveTab : setInternalActiveTab;
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedStatus, setSelectedStatus] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useRouteState("queue-search", "", {replace:true});
+  const [selectedStatus, setSelectedStatus] = useRouteState<string>("queue-status", "all", {replace:true});
 
   useEffect(() => {
     fetchOrders();
@@ -50,7 +54,7 @@ export function PTAssignedOrders({
 
   const fetchOrders = async () => {
     try {
-      setLoading(true);
+      setLoading(true); setLoadError(false);
       // Use the provided endpoint or default to pt-tests
       const response = await axios.get(endpoint, {
         withCredentials: true
@@ -101,6 +105,7 @@ export function PTAssignedOrders({
         }));
       }
     } catch (error) {
+      setLoadError(true);
       console.error("Error fetching PT orders:", error);
     } finally {
       setLoading(false);
@@ -125,6 +130,7 @@ export function PTAssignedOrders({
     }
   };
 
+  const phaseStatus = (order: Order) => activeTab === 'completed' ? 'completed' : /in[ -](testing|progress)/i.test(order.status || '') ? 'in-testing' : 'assigned';
   const filteredOrders = orders.filter((order) => {
     const q = searchQuery.toLowerCase().trim();
     const status = order.status || '';
@@ -144,11 +150,7 @@ export function PTAssignedOrders({
       matchesSearch = jobMatch || isTransformerSearch || (order.clientName || '').toLowerCase().includes(q);
     }
 
-    if (selectedStatus === 'all') return matchesSearch;
-    if (selectedStatus === 'assigned') return matchesSearch && (status === 'assigned' || status === 'assigned to Secondary' || status === 'PT Testing Assigned');
-    if (selectedStatus === 'in-testing') return matchesSearch && (status === 'in-testing' || status === 'PT Testing In Progress');
-    if (selectedStatus === 'completed') return matchesSearch && (status === 'completed' || status === 'PT Testing Completed');
-    return matchesSearch && status === selectedStatus;
+    return matchesSearch && (selectedStatus === 'all' || phaseStatus(order) === selectedStatus);
   }).sort((a, b) => {
     const dateA = new Date((a as any).createdAt || a.assignedDate || a.deadline || 0).getTime();
     const dateB = new Date((b as any).createdAt || b.assignedDate || b.deadline || 0).getTime();
@@ -157,14 +159,12 @@ export function PTAssignedOrders({
 
   const statusCounts = {
     all: orders.length,
-    assigned: orders.filter((o) => {
-      const s = o.status || '';
-      return s === 'assigned' || s === 'assigned to Secondary' || s.includes('Assigned');
-    }).length,
-    inTesting: orders.filter((o) => (o.status || '').includes('In Progress')).length,
-    completed: orders.filter((o) => (o.status || '').includes('Completed')).length,
+    assigned: orders.filter(order => phaseStatus(order) === 'assigned').length,
+    inTesting: orders.filter(order => phaseStatus(order) === 'in-testing').length,
+    completed: orders.filter(order => phaseStatus(order) === 'completed').length,
   };
 
+  if (loadError) return <LoadState error={loadError} onRetry={fetchOrders} subject="PT orders" />;
   if (loading) {
     return <div className="p-8 text-center text-gray-500">Loading PT orders...</div>;
   }
@@ -174,7 +174,7 @@ export function PTAssignedOrders({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex space-x-2 bg-gray-100 p-1 rounded-lg">
           <button
-            onClick={() => setActiveTab('active')}
+            onClick={() => { setActiveTab('active'); setSelectedStatus('all'); }}
             className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${
               activeTab === 'active' 
                 ? 'bg-white text-[#003a70] shadow-sm' 
@@ -184,7 +184,7 @@ export function PTAssignedOrders({
             Active Orders
           </button>
           <button
-            onClick={() => setActiveTab('completed')}
+            onClick={() => { setActiveTab('completed'); setSelectedStatus('all'); }}
             className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${
               activeTab === 'completed' 
                 ? 'bg-white text-[#003a70] shadow-sm' 
@@ -271,7 +271,7 @@ export function PTAssignedOrders({
                         </Badge>
                       </td>
                       <td className="p-4 text-sm">
-                        {new Date((order as any).createdAt || order.assignedDate || order.deadline).toLocaleDateString()}
+                        {formatDate(new Date((order as any).createdAt || order.assignedDate || order.deadline))}
                       </td>
                       <td className="p-4">
                         <div className="flex justify-center flex-col sm:flex-row gap-2">

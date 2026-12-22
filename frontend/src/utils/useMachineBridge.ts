@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { matchesMachineContext, normalizeMachineFields, MachineContext } from './machineReadings';
+import { matchesMachineContext, normalizeMachineFields, isMachineReading, MachineContext } from './machineReadings';
 
 export type TargetFormType =
   | 'CORE_TESTING'
@@ -40,6 +40,7 @@ interface Subscriber {
   }) => void;
 }
 
+export const MACHINE_BRIDGE_ENABLED = import.meta.env.VITE_MACHINE_BRIDGE_ENABLED === 'true';
 const STORAGE_KEY = 'advent_machine_bridge_autofill';
 const DEFAULT_WS_URL = import.meta.env.VITE_MACHINE_BRIDGE_URL || 'ws://localhost:9876';
 
@@ -51,42 +52,29 @@ const DEFAULT_WS_URL = import.meta.env.VITE_MACHINE_BRIDGE_URL || 'ws://localhos
 class BridgeConnectionManager {
   private static instance: BridgeConnectionManager;
   private ws: WebSocket | null = null;
-  private subscribers: Set<Subscriber> = new Set();
-  private isConnected: boolean = false;
+  private subscribers = new Set<Subscriber>();
+  private isConnected = false;
   private activeProfile: string | null = null;
   private lastReadingTime: Date | null = null;
-  private reconnectTimer: any = null;
-  private wsUrl: string = DEFAULT_WS_URL;
-  private retryAttempts: number = 0;
-  private readonly maxAutoRetries: number = 3;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private connectTimer: ReturnType<typeof setTimeout> | null = null;
+  private heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
+  private wsUrl = DEFAULT_WS_URL;
+  private retryAttempts = 0;
+  private lastHeartbeat = 0;
   private seenReadings = new Set<string>();
 
-  static getInstance(): BridgeConnectionManager {
-    if (!BridgeConnectionManager.instance) {
-      BridgeConnectionManager.instance = new BridgeConnectionManager();
-    }
-    return BridgeConnectionManager.instance;
+  static getInstance() {
+    return BridgeConnectionManager.instance ||= new BridgeConnectionManager();
   }
 
   public subscribe(sub: Subscriber): () => void {
     this.subscribers.add(sub);
-
-    // Immediately inform new subscriber of current connection state
-    sub.onStatusChange?.({
-      isConnected: this.isConnected,
-      activeProfile: this.activeProfile,
-      lastReadingTime: this.lastReadingTime,
-    });
-
-    if (!this.ws || this.ws.readyState === WebSocket.CLOSED) {
-      this.connect();
-    }
-
+    sub.onStatusChange?.(this.getStatus());
+    if (!this.ws && !this.reconnectTimer) this.connect();
     return () => {
       this.subscribers.delete(sub);
-      if (this.subscribers.size === 0) {
-        this.disconnect();
-      }
+      if (!this.subscribers.size) this.disconnect();
     };
   }
 
@@ -95,128 +83,117 @@ class BridgeConnectionManager {
   }
 
   public reconnect() {
-    clearTimeout(this.reconnectTimer);
+    if (!MACHINE_BRIDGE_ENABLED) return;
+    this.disconnect();
     this.retryAttempts = 0;
-    this.isConnected = false;
-    this.activeProfile = null;
-    this.notifyStatus();
-    if (this.ws) {
-      try {
-        this.ws.close();
-      } catch {}
-      this.ws = null;
-    }
-    console.info('%c[Machine Bridge]%c Probing connection to :9876...', 'color: #003a70; font-weight: bold;', 'color: #64748b;');
     this.connect();
   }
 
-  private connect() {
-    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
-      return;
-    }
+  private scheduleReconnect() {
+    if (!MACHINE_BRIDGE_ENABLED || !this.subscribers.size || this.reconnectTimer) return;
+    const delay = [5000, 15000, 30000][Math.min(this.retryAttempts++, 2)];
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connect();
+    }, delay);
+  }
 
+  private fail(socket: WebSocket) {
+    if (this.ws !== socket) return;
+    this.disconnect();
+    this.scheduleReconnect();
+  }
+
+  private connect() {
+    if (!MACHINE_BRIDGE_ENABLED || !this.subscribers.size || this.ws) return;
     try {
+      const url = new URL(this.wsUrl);
+      if (!['ws:', 'wss:'].includes(url.protocol)) return;
       const socket = new WebSocket(this.wsUrl);
       this.ws = socket;
-
+      this.connectTimer = setTimeout(() => this.fail(socket), 10000);
       socket.onopen = () => {
         if (this.ws !== socket) return;
+        if (this.connectTimer) clearTimeout(this.connectTimer);
+        this.connectTimer = null;
         this.isConnected = true;
         this.retryAttempts = 0;
-        console.info('%c[Machine Bridge]%c Connected to local bridge on :9876', 'color: #059669; font-weight: bold;', 'color: #065f46;');
+        this.lastHeartbeat = Date.now();
         this.notifyStatus();
+        const heartbeat = () => {
+          if (this.ws !== socket) return;
+          if (Date.now() - this.lastHeartbeat >= 45000) { this.fail(socket); return; }
+          try { socket.send(JSON.stringify({ type: 'PING' })); }
+          catch { this.fail(socket); return; }
+          this.heartbeatTimer = setTimeout(heartbeat, 15000);
+        };
+        this.heartbeatTimer = setTimeout(heartbeat, 15000);
       };
-
-      socket.onclose = () => {
-        if (this.ws !== socket) return;
-        this.isConnected = false;
-        this.activeProfile = null;
-        this.notifyStatus();
-        this.ws = null;
-
-        if (this.subscribers.size > 0) {
-          clearTimeout(this.reconnectTimer);
-          this.retryAttempts = Math.min(this.retryAttempts + 1, this.maxAutoRetries);
-          this.reconnectTimer = setTimeout(() => this.connect(), [5000, 15000, 30000][this.retryAttempts - 1]);
-        }
-      };
-
-      socket.onerror = () => {
-        if (this.ws !== socket) return;
-        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-          try { this.ws.close(); } catch {}
-        }
-      };
-
-      socket.onmessage = (event) => {
-        if (this.ws !== socket) return;
+      socket.onclose = () => this.fail(socket);
+      socket.onerror = () => this.fail(socket);
+      socket.onmessage = event => {
+        if (this.ws !== socket || typeof event.data !== 'string' || event.data.length > 65536) return;
         try {
           const data = JSON.parse(event.data);
-          if (data && data.type === 'MACHINE_READING' && data.mappedFields && !Array.isArray(data.mappedFields)) {
-            const reading = data as MachineReadingPayload;
-            if (reading.profileName) {
-              this.activeProfile = reading.profileName;
-            }
-            this.lastReadingTime = new Date();
-            this.notifyStatus();
-            this.notifyReading(reading);
+          if (data?.type === 'PONG') this.lastHeartbeat = Date.now();
+          else if (isMachineReading(data)) {
+            this.lastHeartbeat = Date.now();
+            this.notifyReading(data);
           }
         } catch {
-          // Ignore non-JSON or unrelated messages
+          // Ignore malformed or unrelated messages without interrupting manual testing.
         }
       };
     } catch {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = setTimeout(() => this.connect(), 30000);
+      this.scheduleReconnect();
     }
   }
 
   private disconnect() {
-    clearTimeout(this.reconnectTimer);
-    if (this.ws) {
-      try { this.ws.close(); } catch {}
-      this.ws = null;
-    }
+    for (const timer of [this.reconnectTimer, this.connectTimer, this.heartbeatTimer]) if (timer) clearTimeout(timer);
+    this.reconnectTimer = this.connectTimer = this.heartbeatTimer = null;
+    const socket = this.ws;
+    this.ws = null; // Ignore late events from a replaced socket.
+    if (socket) { try { socket.close(); } catch {} }
     this.isConnected = false;
     this.activeProfile = null;
+    this.notifyStatus();
   }
 
   private notifyStatus() {
-    const status = {
-      isConnected: this.isConnected,
-      activeProfile: this.activeProfile,
-      lastReadingTime: this.lastReadingTime,
-    };
-    this.subscribers.forEach((sub) => sub.onStatusChange?.(status));
+    const status = this.getStatus();
+    this.subscribers.forEach(sub => {
+      try { sub.onStatusChange?.(status); } catch (error) { console.error('[Machine Bridge] Status listener failed', error); }
+    });
   }
 
   private notifyReading(reading: MachineReadingPayload) {
-    if (reading.metadata?.complete === false) return;
+    if (!isMachineReading(reading) || reading.metadata?.complete === false) return;
     if (reading.readingId) {
-      if (this.seenReadings.has(reading.readingId)) return;
-      this.seenReadings.add(reading.readingId);
+      const key = JSON.stringify([reading.profileId || reading.source || '', reading.targetForm, reading.readingId]);
+      if (this.seenReadings.has(key)) return;
+      this.seenReadings.add(key);
       if (this.seenReadings.size > 1000) this.seenReadings.delete(this.seenReadings.values().next().value!);
     }
+    this.activeProfile = reading.profileName || this.activeProfile;
+    this.lastReadingTime = new Date();
+    this.notifyStatus();
     const normalized = { ...reading, mappedFields: normalizeMachineFields(reading.mappedFields) };
     this.subscribers.forEach(sub => {
-      if (sub.targetForm === 'ALL' || reading.targetForm === sub.targetForm) sub.onReading?.(normalized);
+      if (sub.targetForm !== 'ALL' && reading.targetForm !== sub.targetForm) return;
+      try { sub.onReading?.(normalized); } catch (error) { console.error('[Machine Bridge] Reading listener failed', error); }
     });
   }
 
   public getStatus() {
-    return {
-      isConnected: this.isConnected,
-      activeProfile: this.activeProfile,
-      lastReadingTime: this.lastReadingTime,
-    };
+    return { isConnected: this.isConnected, activeProfile: this.activeProfile, lastReadingTime: this.lastReadingTime };
   }
 }
 
 /**
  * Hook to connect to the local standalone Advent Machine Link Studio (ws://localhost:9876).
  * Uses a singleton connection so all components on the page share exactly 1 WebSocket.
- * Safely fails and remains dormant if the bridge is not running.
- * Zero impact on normal manual operations.
+ * Opt-in through VITE_MACHINE_BRIDGE_ENABLED; disabled mode starts no bridge sockets or retries.
  */
 export function useMachineBridge({
   targetForm,
@@ -231,6 +208,7 @@ export function useMachineBridge({
   const [activeProfile, setActiveProfile] = useState<string | null>(initial.activeProfile);
   const [lastReadingTime, setLastReadingTime] = useState<Date | null>(initial.lastReadingTime);
   const [autoFillEnabled, setAutoFillEnabledState] = useState<boolean>(() => {
+    if (!MACHINE_BRIDGE_ENABLED) return false;
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       return saved !== null ? saved === 'true' : true;
@@ -247,6 +225,7 @@ export function useMachineBridge({
   enabledRef.current = autoFillEnabled;
 
   const setAutoFillEnabled = useCallback((enabled: boolean) => {
+    if (!MACHINE_BRIDGE_ENABLED) return;
     setAutoFillEnabledState(enabled);
     try {
       localStorage.setItem(STORAGE_KEY, String(enabled));
@@ -257,6 +236,7 @@ export function useMachineBridge({
   }, []);
 
   useEffect(() => {
+    if (!MACHINE_BRIDGE_ENABLED) return;
     if (wsUrl) manager.configure(wsUrl);
     const subscriber: Subscriber = {
       targetForm,
@@ -276,7 +256,8 @@ export function useMachineBridge({
   }, [targetForm, wsUrl]);
 
   useEffect(() => {
-    const sync = () => setAutoFillEnabledState(localStorage.getItem(STORAGE_KEY) !== 'false');
+    if (!MACHINE_BRIDGE_ENABLED) return;
+    const sync = () => { try { setAutoFillEnabledState(localStorage.getItem(STORAGE_KEY) !== 'false'); } catch {} };
     window.addEventListener('advent:machine-autofill', sync);
     window.addEventListener('storage', sync);
     return () => { window.removeEventListener('advent:machine-autofill', sync); window.removeEventListener('storage', sync); };
@@ -306,11 +287,14 @@ export type ChimeType = 'success' | 'alert' | 'complete' | 'stream_end';
  * - 'complete': Full 3-tone ascending chime (C-E-G) when all rows in the form are finished.
  * - 'stream_end': Gentle descending tone when machine stream terminates.
  */
+let captureAudioContext: AudioContext | null = null;
+
 export function playCaptureChime(type: ChimeType = 'success') {
   try {
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
     if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    if (!captureAudioContext || captureAudioContext.state === 'closed') captureAudioContext = new AudioCtx();
+    const ctx = captureAudioContext!;
     if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
@@ -325,6 +309,7 @@ export function playCaptureChime(type: ChimeType = 'success') {
         const gain = ctx.createGain();
         osc.connect(gain);
         gain.connect(ctx.destination);
+        osc.onended = () => { osc.disconnect(); gain.disconnect(); };
 
         const startTime = now + idx * 0.12;
         osc.type = 'sine';
@@ -341,6 +326,7 @@ export function playCaptureChime(type: ChimeType = 'success') {
     const gain = ctx.createGain();
     osc.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended = () => { osc.disconnect(); gain.disconnect(); };
 
     if (type === 'success') {
       // Crisp 2-tone melodic confirmation (880 Hz -> 1320 Hz)

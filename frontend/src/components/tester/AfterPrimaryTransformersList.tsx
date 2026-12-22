@@ -1,3 +1,5 @@
+import { formatDate } from '@/utils/formatDate';
+import { formatVoltage } from '@/utils/formatVoltage';
 import { useState, useEffect } from 'react';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
@@ -428,7 +430,7 @@ export function AfterPrimaryTransformersList({ order, onStartTest, onBack }: Aft
               return primary !== 'N/A' ? `${primary}/1` : 'N/A';
             })(),
             ratios: Array.isArray(order.ratio) ? order.ratio : [],
-            voltageClass: order.nominalSystemVoltage ? `${order.nominalSystemVoltage}kV` : 'N/A',
+            voltageClass: order.nominalSystemVoltage ? `${formatVoltage(order.nominalSystemVoltage)}` : 'N/A',
             cores: coresList,
             status: status,
             canApprove,
@@ -558,11 +560,11 @@ export function AfterPrimaryTransformersList({ order, onStartTest, onBack }: Aft
             <p className="text-sm text-gray-500 font-semibold italic">Order Date</p>
             <p className="font-medium mt-1">
               {order.createdAt && !isNaN(new Date(order.createdAt).getTime()) 
-                ? new Date(order.createdAt).toLocaleDateString('en-GB') 
+                ? formatDate(new Date(order.createdAt))
                 : (order.assignedDate && !isNaN(new Date(order.assignedDate).getTime()) 
-                    ? new Date(order.assignedDate).toLocaleDateString('en-GB') 
+                    ? formatDate(new Date(order.assignedDate))
                     : (order.deadline && !isNaN(new Date(order.deadline).getTime())
-                        ? new Date(order.deadline).toLocaleDateString('en-GB')
+                        ? formatDate(new Date(order.deadline))
                         : 'N/A'))}
             </p>
           </div>

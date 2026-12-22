@@ -1,3 +1,6 @@
+import { formatDate } from '@/utils/formatDate';
+import { LoadState } from '../common/LoadState';
+import { useRouteState } from '../../utils/useRouteState';
 import { useState, useEffect } from 'react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -25,23 +28,33 @@ export function CTInspectionModule({ userName }: CTInspectionModuleProps) {
   const [batches, setBatches]           = useState<Batch[]>([]);
   const [loading, setLoading]           = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [selectedBatch, setSelectedBatch]     = useState<Batch | null>(null);
-  const [openReport, setOpenReport]           = useState<{ batchId: string; transformerId: string } | null>(null);
-  const [searchQuery, setSearchQuery]   = useState('');
+  const [loadError, setLoadError] = useState(false);
+  const [selectedBatch, setSelectedBatch]     = useRouteState<Batch | null>("inspection-batch", null, {load: async id => {const {data} = await axios.get("/ct-inspection/batches"); return data.data.find((batch: Batch) => batch._id === id);}, clear: ["inspection-report"]});
+  const [openReport, setOpenReport]           = useRouteState<{ batchId: string; transformerId: string } | null>("inspection-report", null);
+  const [searchQuery, setSearchQuery]   = useRouteState('inspection-search', '', {replace:true});
+  const [reportTransformer, setReportTransformer] = useState<any>(null);
 
   const fetchBatches = async () => {
     setLoading(true);
+    setLoadError(false);
     try {
       const res = await axios.get('/ct-inspection/batches', { withCredentials: true });
       setBatches(res.data.data || []);
     } catch {
-      setBatches([]);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => { fetchBatches(); }, []);
+
+  const fetchReportTransformer = () => {
+    if (!openReport) return;
+    setLoadError(false); setReportTransformer(null);
+    void axios.get('/transformers/' + encodeURIComponent(openReport.transformerId)).then(({data}) => setReportTransformer(data)).catch(() => setLoadError(true));
+  };
+  useEffect(fetchReportTransformer, [openReport?.transformerId]);
 
   const handleBatchCreated = (batch: Batch) => {
     setBatches(prev => [batch, ...prev]);
@@ -55,6 +68,8 @@ export function CTInspectionModule({ userName }: CTInspectionModuleProps) {
   };
 
   // ── Level 3: Report ─────────────────────────────────────────────────────────
+  if (loadError) return <LoadState error onRetry={() => { void fetchBatches(); fetchReportTransformer(); }} subject="CT inspection details" />;
+  if (openReport && reportTransformer?.uniqueId !== openReport.transformerId) return <LoadState loading subject="inspection unit" />;
   if (openReport && selectedBatch) {
     const batchTransformer = selectedBatch.transformers.find(
       t => t.transformerId === openReport.transformerId
@@ -67,7 +82,7 @@ export function CTInspectionModule({ userName }: CTInspectionModuleProps) {
           </Button>
         </div>
         <CTInspectionReport
-          transformer={{ uniqueId: openReport.transformerId, ...batchTransformer }}
+          transformer={{ ...reportTransformer?.orderId, ...reportTransformer, ...batchTransformer, uniqueId: openReport.transformerId }}
           testerName={userName || 'Tester'}
           batchId={openReport.batchId}
           batchTransformerId={openReport.transformerId}
@@ -95,7 +110,7 @@ export function CTInspectionModule({ userName }: CTInspectionModuleProps) {
         batch={selectedBatch}
         type="ct"
         onBack={() => setSelectedBatch(null)}
-        onOpenReport={(batchId, transformerId) => setOpenReport({ batchId, transformerId })}
+        onOpenReport={(batchId, transformerId) => setOpenReport({batchId, transformerId})}
         onBatchUpdated={handleBatchUpdated}
       />
     );
@@ -107,6 +122,7 @@ export function CTInspectionModule({ userName }: CTInspectionModuleProps) {
     b.batchNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
     b.createdBy.toLowerCase().includes(searchQuery.toLowerCase())
   );
+
 
   const inProgressCount = batches.filter(b => b.status === 'In Progress').length;
   const completedCount  = batches.filter(b => b.status === 'Completed').length;
@@ -238,6 +254,8 @@ export function CTInspectionModule({ userName }: CTInspectionModuleProps) {
             return (
               <div
                 key={batch._id}
+                role="button" tabIndex={0} aria-label={"Open inspection batch " + batch.batchNumber}
+                onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.currentTarget.click(); } }}
                 onClick={() => setSelectedBatch(batch)}
                 style={{
                   background: '#fff',
@@ -269,7 +287,7 @@ export function CTInspectionModule({ userName }: CTInspectionModuleProps) {
                 </div>
                 <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '12px', lineHeight: '1.8' }}>
                   <div>By <strong style={{ color: '#374151' }}>{batch.createdBy}</strong></div>
-                  <div>{new Date(batch.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
+                  <div>{formatDate(new Date(batch.createdAt))}</div>
                   <div><strong style={{ color: '#374151' }}>{total}</strong> transformer{total !== 1 ? 's' : ''}</div>
                 </div>
                 <div>

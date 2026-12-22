@@ -20,9 +20,10 @@ interface CoreTypeSelectionProps {
   onSelectCoreType: (coreType: 'Metering' | 'PS' | 'Protection', isReadOnly?: boolean) => void;
   onBack: () => void; 
   inline?: boolean;
+  onCreateStock?: ((coreType: 'Metering' | 'PS' | 'Protection', count: number) => void) | undefined;
 }
 
-export function CoreTypeSelection({ order, onSelectCoreType, onBack, inline = false }: CoreTypeSelectionProps) {
+export function CoreTypeSelection({ order, onSelectCoreType, onBack, inline = false, onCreateStock }: CoreTypeSelectionProps) {
   const [completionStatus, setCompletionStatus] = useState<Record<string, boolean>>({});
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [isApproving, setIsApproving] = useState(false);
@@ -466,6 +467,7 @@ export function CoreTypeSelection({ order, onSelectCoreType, onBack, inline = fa
           coreType={modalCoreType}
           onSave={handleSaveReadyStockSelection}
           isLoading={isCoresLoading}
+          onCreateStock={onCreateStock ? () => onCreateStock(modalCoreType, getRequiredRows(modalCoreType)) : undefined}
         />
       )}
     </div>

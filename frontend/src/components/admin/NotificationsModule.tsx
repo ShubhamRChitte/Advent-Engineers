@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/utils/formatDate';
 import { useState, useEffect, useCallback } from 'react';
 import axios from '@/utils/axiosConfig';
 import { toast } from 'sonner';
@@ -207,7 +208,7 @@ export function NotificationsModule({ onNavigateToOrder, isActive }: Notificatio
                         {notification.message}
                       </h4>
                       <span className="text-xs text-slate-400 whitespace-nowrap ml-4">
-                        {new Date(notification.createdAt).toLocaleString()}
+                        {formatDateTime(new Date(notification.createdAt))}
                       </span>
                     </div>
                     

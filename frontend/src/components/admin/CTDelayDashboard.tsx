@@ -1,3 +1,4 @@
+import { formatDateTime as formatOperationalDateTime } from '@/utils/formatDate';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import axios from '@/utils/axiosConfig';
 import { Clock, AlertTriangle, Users, Briefcase, List, RefreshCw, Filter, Search } from 'lucide-react';
@@ -22,7 +23,7 @@ function formatMs(ms: number): string {
 
 function formatDateTime(d: string | Date): string {
   if (!d) return '—';
-  return new Date(d).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' });
+  return formatOperationalDateTime(new Date(d));
 }
 
 function stageLabel(stage: string): string {
@@ -109,6 +110,7 @@ export function CTDelayDashboard() {
   const [activeTab, setActiveTab] = useState<'job' | 'tester' | 'all'>('job');
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [stageFilter, setStageFilter] = useState<string>('');
   const [period, setPeriod] = useState<'daily' | 'weekly' | 'monthly' | 'custom'>('weekly');
   const [startDate, setStartDate] = useState('');
@@ -156,6 +158,7 @@ export function CTDelayDashboard() {
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setError("");
     try {
       const params: any = {};
       if (stageFilter) params.stage = stageFilter;
@@ -167,11 +170,10 @@ export function CTDelayDashboard() {
         withCredentials: true
       });
 
-      if (res.data.success) {
-        setData(res.data.data);
-      }
+      if (!res.data.success) throw new Error("Unable to load CT delay records.");
+      setData(res.data.data);
     } catch (err) {
-      console.error('[CTDelayDashboard] Error fetching data:', err);
+      setError('Unable to load CT delay records. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -378,6 +380,11 @@ export function CTDelayDashboard() {
       {/* Tab Content */}
       {loading ? (
         <div className="text-center py-16 text-gray-400 text-sm">Loading data…</div>
+      ) : error ? (
+        <div role="alert" className="text-center py-16 text-red-700">
+          <p>{error}</p>
+          <Button variant="outline" onClick={fetchData} className="mt-3">Retry</Button>
+        </div>
       ) : !data || data.totalRecords === 0 ? (
         <div className="text-center py-16">
           <Clock className="w-10 h-10 text-gray-300 mx-auto mb-3" />

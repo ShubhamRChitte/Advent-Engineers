@@ -1,9 +1,12 @@
+import { openQueue } from '../../utils/useRouteState';
+import { LoadState } from '../common/LoadState';
 import { Card } from '../ui/card';
 import { Package, Users, CheckCircle2 } from 'lucide-react';
 import { Badge } from '../ui/badge';
 
 interface EntryDashboardProps {
   onAddOrder?: () => void;
+  onManageVendors?: () => void;
 }
 
 /* 
@@ -12,7 +15,7 @@ interface EntryDashboardProps {
 import { useState, useEffect } from 'react';
 import axios from '@/utils/axiosConfig';
 
-export function EntryDashboard({ onAddOrder }: EntryDashboardProps) {
+export function EntryDashboard({ onAddOrder, onManageVendors }: EntryDashboardProps) {
   const [statsData, setStatsData] = useState({
     totalOrders: 0,
     vendorCount: 0,
@@ -21,9 +24,13 @@ export function EntryDashboard({ onAddOrder }: EntryDashboardProps) {
   });
 
   const [recentOrders, setRecentOrders] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     const fetchDashboardData = async () => {
+      setLoading(true); setError(false);
       try {
         // Use withCredentials to ensure auth cookie is sent if needed, 
         // though dashboard routes might not require it if not strict, but usually they do.
@@ -33,11 +40,12 @@ export function EntryDashboard({ onAddOrder }: EntryDashboardProps) {
           setRecentOrders(res.data.recentOrders);
         }
       } catch (err) {
+        setError(true);
         console.error("Error fetching entry dashboard:", err);
-      }
+      } finally {setLoading(false);}
     };
     fetchDashboardData();
-  }, []);
+  }, [reload]);
 
   const stats = [
     { label: 'Orders Created', value: statsData.totalOrders.toString(), icon: Package, color: 'blue' },
@@ -46,6 +54,7 @@ export function EntryDashboard({ onAddOrder }: EntryDashboardProps) {
     { label: 'Pending Assignment', value: statsData.pendingAssignment.toString(), icon: Package, color: 'orange' },
   ];
 
+  if (loading || error) return <LoadState loading={loading} error={error} onRetry={() => setReload(value => value + 1)} subject="dashboard" />;
   return (
     <div className="space-y-6">
       <div>
@@ -59,7 +68,7 @@ export function EntryDashboard({ onAddOrder }: EntryDashboardProps) {
           const Icon = stat.icon;
 
           return (
-            <Card key={stat.label} className="p-6">
+            <Card key={stat.label} className="p-6" onClick={() => stat.label === "Registered Vendors" ? onManageVendors?.() : openQueue("orders-list", {"order-status": stat.label === "Active Orders" ? "active" : stat.label === "Pending Assignment" ? "unassigned" : "all"})}>
               <div className="flex items-start justify-between">
                 <div>
                   <p className="text-sm text-gray-500">{stat.label}</p>
@@ -111,13 +120,14 @@ export function EntryDashboard({ onAddOrder }: EntryDashboardProps) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <Card
           className="p-6 hover:shadow-lg transition-shadow cursor-pointer border-2 hover:border-[#003a70]"
+          role="button" tabIndex={0} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onAddOrder?.(); } }}
           onClick={onAddOrder}
         >
           <Package className="w-8 h-8 text-[#003a70] mb-3" />
           <h4>Add New Order</h4>
           <p className="text-sm text-gray-500 mt-1">Create a new transformer order</p>
         </Card>
-        <Card className="p-6 hover:shadow-lg transition-shadow cursor-pointer border-2 hover:border-[#003a70]">
+        <Card className="p-6 hover:shadow-lg transition-shadow cursor-pointer border-2 hover:border-[#003a70]" role="button" tabIndex={0} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onManageVendors?.(); } }} onClick={onManageVendors}>
           <Users className="w-8 h-8 text-[#003a70] mb-3" />
           <h4>Manage Vendors</h4>
           <p className="text-sm text-gray-500 mt-1">Register and manage core vendors</p>

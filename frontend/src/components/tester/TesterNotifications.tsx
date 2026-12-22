@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/utils/formatDate';
 import { useState, useEffect } from 'react';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
@@ -324,7 +325,7 @@ export function TesterNotifications({ userRole, onViewOrder, setActiveView }: Te
             instructions: order.instructions || '',
             fromStage: 'Admin',
             fromEmployee: 'System',
-            timestamp: new Date(n.createdAt).toLocaleString(),
+            timestamp: formatDateTime(new Date(n.createdAt)),
             rawDate: n.createdAt,
             isRead: n.isRead,
             priority: order.priority || 'Medium',

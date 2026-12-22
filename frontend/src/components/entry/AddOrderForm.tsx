@@ -422,7 +422,7 @@ export function AddOrderForm({ onCancel, onSuccess }: AddOrderFormProps) {
 
         {/* Submit Button */}
         <div className="flex gap-3 pt-6 border-t">
-          <Button onClick={handleSubmit} className="bg-red-600 hover:bg-red-700">
+          <Button onClick={handleSubmit} className="bg-[#003a70] hover:bg-[#002a50]">
             <Plus className="w-4 h-4 mr-2" />
             Create Order
           </Button>

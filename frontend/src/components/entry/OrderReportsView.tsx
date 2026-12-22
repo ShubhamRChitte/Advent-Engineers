@@ -1,3 +1,4 @@
+import { LoadState } from '../common/LoadState';
 import { useState, useEffect } from 'react';
 import axios from '@/utils/axiosConfig';
 import { Card } from '../ui/card';
@@ -37,6 +38,8 @@ interface OrderReportsViewProps {
 
 export function OrderReportsView({ order, clientName, onBack }: OrderReportsViewProps) {
   const [transformerUnits, setTransformerUnits] = useState<TransformerUnit[]>([]);
+  const [loadError, setLoadError] = useState(false);
+  const [reload, setReload] = useState(0);
 
   const isPTOrder = (t?: any) => {
     const rawType = String(t?.transformerType || t?.type || order?.transformerType || '').toLowerCase();
@@ -121,6 +124,7 @@ export function OrderReportsView({ order, clientName, onBack }: OrderReportsView
 
         setTransformerUnits(mappedUnits);
       } catch (error: any) {
+        setLoadError(true);
         console.error("Error fetching transformers:", error);
         if (axios.isAxiosError(error) && error.response?.status === 401) {
           alert("Session expired or unauthorized. Please log in again.");
@@ -136,7 +140,7 @@ export function OrderReportsView({ order, clientName, onBack }: OrderReportsView
     if (order.id) {
       fetchTransformers();
     }
-  }, [order.id]);
+  }, [order.id, reload]);
 
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -214,6 +218,7 @@ export function OrderReportsView({ order, clientName, onBack }: OrderReportsView
     }
   };
 
+  if (loadError) return <LoadState error={loadError} onRetry={() => {setLoadError(false); setReload(value => value + 1);}} subject="order reports" />;
   return (
     <div className="space-y-6">
       {/* Breadcrumb Navigation */}

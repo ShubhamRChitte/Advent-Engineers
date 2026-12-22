@@ -1,5 +1,7 @@
+import { formatTime } from '@/utils/formatDate';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '../ui/dialog';
 import React from 'react';
-import { useMachineBridge } from '@/utils/useMachineBridge';
+import { useMachineBridge, MACHINE_BRIDGE_ENABLED } from '@/utils/useMachineBridge';
 import { Radio, CheckCircle2, RefreshCw } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
@@ -8,6 +10,7 @@ export function MachineBridgeSidebarWidget() {
     targetForm: 'ALL',
   });
 
+  if (!MACHINE_BRIDGE_ENABLED) return null;
   return (
     <TooltipProvider>
       <Tooltip delayDuration={300}>
@@ -36,9 +39,16 @@ export function MachineBridgeSidebarWidget() {
                   {isConnected ? 'Bridge Online' : 'Bridge Offline'}
                 </span>
               </div>
-              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/90 border border-slate-200/80 text-slate-600 font-semibold shrink-0">
-                :9876
-              </span>
+              <Dialog>
+                <DialogTrigger asChild><button type="button" className="text-xs underline" aria-label="Connection settings">Settings</button></DialogTrigger>
+                <DialogContent>
+                  <DialogHeader><DialogTitle>Connection settings</DialogTitle><DialogDescription>Machine reading capture on this computer.</DialogDescription></DialogHeader>
+                  <p>{isConnected ? 'Connected to Machine Link Studio.' : 'Manual entry is active. Start Advent Machine Link Studio to capture machine readings.'}</p>
+                  <p>Local bridge endpoint: <code>http://127.0.0.1:9876</code></p>
+                  <p>Keep Machine Link Studio running and check the selected serial port or import source there.</p>
+                  <button type="button" onClick={reconnect} className="text-blue-700 underline">Retry connection</button>
+                </DialogContent>
+              </Dialog>
             </div>
 
             {/* Bottom row: Profile/Subtext + Toggle */}
@@ -95,7 +105,7 @@ export function MachineBridgeSidebarWidget() {
           </p>
           {lastReadingTime && (
             <p className="text-[10px] text-slate-400 mt-1">
-              Last reading received: {lastReadingTime.toLocaleTimeString()}
+              Last reading received: {formatTime(lastReadingTime)}
             </p>
           )}
         </TooltipContent>

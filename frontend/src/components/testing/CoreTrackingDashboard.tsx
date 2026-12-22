@@ -1,4 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useRouteState } from '../../utils/useRouteState';
+import { routeOrder } from '../../utils/routeData';
+import { PreTestBatchModule } from './PreTestBatchModule';
+import { useEffect } from 'react';
 import axios from '@/utils/axiosConfig';
 import { CoreTestingOrders, CoreTestingOrder } from './CoreTestingOrders';
 import { CoreTypeSelection } from './CoreTypeSelection';
@@ -15,10 +18,11 @@ interface CoreTrackingDashboardProps {
 }
 
 export function CoreTrackingDashboard({ user }: CoreTrackingDashboardProps) {
-  const [activeTab, setActiveTab] = useState<TabView>('testing');
-  const [selectedOrder, setSelectedOrder] = useState<CoreTestingOrder | null>(null);
-  const [selectedCoreType, setSelectedCoreType] = useState<CoreType | null>(null);
-  const [isCoreTypeReadOnly, setIsCoreTypeReadOnly] = useState(false);
+  const [activeTab, setActiveTab] = useRouteState<TabView>("core-tab", "testing");
+  const [stockRequest, setStockRequest] = useRouteState<{ coreType: CoreType; count: number } | null>('stock-request', null);
+  const [selectedOrder, setSelectedOrder] = useRouteState<CoreTestingOrder | null>("order", null, {load: routeOrder, clear: ["core-type", "read-only"]});
+  const [selectedCoreType, setSelectedCoreType] = useRouteState<CoreType | null>("core-type", null);
+  const [isCoreTypeReadOnly, setIsCoreTypeReadOnly] = useRouteState('read-only', false);
 
   const handleStartTesting = (order: CoreTestingOrder, coreType: CoreType, isReadOnly: boolean = false) => {
     setSelectedOrder(order);
@@ -48,8 +52,10 @@ export function CoreTrackingDashboard({ user }: CoreTrackingDashboardProps) {
     }
 
     // Show orders list by default
-    return <CoreTestingOrders onStartTesting={handleStartTesting} user={user} />;
+    return <CoreTestingOrders onStartTesting={handleStartTesting} user={user} onCreateStock={(coreType, count) => setStockRequest({coreType, count})} />;
   };
+
+  if (stockRequest) return <PreTestBatchModule user={user} defaultCoreType={stockRequest.coreType} defaultCount={stockRequest.count} onBack={() => setStockRequest(null)} />;
 
   return (
     <div className="space-y-4">

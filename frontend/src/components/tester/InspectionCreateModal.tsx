@@ -1,3 +1,4 @@
+import { LoadState } from '../common/LoadState';
 import { useState, useEffect, useCallback } from 'react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -30,12 +31,14 @@ export function InspectionCreateModal({ onClose, onCreated, type }: Props) {
   const [selected, setSelected] = useState<Record<string, AvailableTransformer>>({});
   const [expandedJobs, setExpandedJobs] = useState<Record<string, boolean>>({});
   const [creating, setCreating] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
 
   const apiPrefix = type === 'pt' ? '/pt-inspection' : '/ct-inspection';
 
   const doSearch = useCallback(async (q: string) => {
     setSearching(true);
+    setLoadError(false);
     setHasSearched(true);
     try {
       const res = await axios.get(`${apiPrefix}/available-transformers`, {
@@ -58,7 +61,7 @@ export function InspectionCreateModal({ onClose, onCreated, type }: Props) {
       Object.keys(grp).forEach(j => (expanded[j] = true));
       setExpandedJobs(expanded);
     } catch (err: any) {
-      toast.error('Failed to search transformers.');
+      setLoadError(true);
     } finally {
       setSearching(false);
     }
@@ -134,7 +137,7 @@ export function InspectionCreateModal({ onClose, onCreated, type }: Props) {
             <h2 className="text-white font-bold text-lg">New {type.toUpperCase()} Inspection Batch</h2>
             <p className="text-indigo-200 text-xs mt-0.5">Select transformers from any completed job</p>
           </div>
-          <button onClick={onClose} className="text-indigo-200 hover:text-white transition-colors">
+          <button aria-label="Close inspection batch picker" onClick={onClose} className="text-indigo-200 hover:text-white transition-colors">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -219,6 +222,7 @@ export function InspectionCreateModal({ onClose, onCreated, type }: Props) {
                       return (
                         <div
                           key={t.transformerId}
+                          role="checkbox" aria-checked={isSelected} tabIndex={0} aria-label={"Select " + t.transformerId} onKeyDown={e => {if(e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleSelect(t); }}}
                           onClick={() => toggleSelect(t)}
                           className={`flex items-center gap-3 px-6 py-3 cursor-pointer transition-colors ${
                             isSelected ? 'bg-indigo-50' : 'bg-white hover:bg-gray-50'
@@ -231,6 +235,7 @@ export function InspectionCreateModal({ onClose, onCreated, type }: Props) {
                           <span className={`font-semibold text-sm ${isSelected ? 'text-indigo-700' : 'text-gray-700'}`}>
                             {t.transformerId}
                           </span>
+                          <span className="text-xs text-green-700">Final testing approved</span>
                           <span className="text-gray-400 text-xs ml-auto">{t.jobId}</span>
                         </div>
                       );
@@ -242,6 +247,7 @@ export function InspectionCreateModal({ onClose, onCreated, type }: Props) {
           })}
         </div>
 
+        {loadError && <LoadState error={loadError} onRetry={handleSearch} subject="eligible transformers" />}
         {/* Footer */}
         <div className="px-6 py-4 border-t border-gray-200 bg-gray-50 flex items-center justify-between">
           <div className="text-sm text-gray-600">

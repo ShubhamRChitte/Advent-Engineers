@@ -15,7 +15,10 @@ function attachDiagnostics(page) {
     }
     return route.continue();
   });
-  return { assertClean: () => expect(errors, errors.join('\n')).toEqual([]) };
+  return { assertClean: (expectedErrors = []) => {
+    const unexpected = errors.filter(error => !expectedErrors.includes(error));
+    expect(unexpected, unexpected.join('\n')).toEqual([]);
+  } };
 }
 
 async function api(request, method, path, data) {

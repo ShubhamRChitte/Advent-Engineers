@@ -36,6 +36,7 @@ const PreTestBatchSchema = new Schema({
     enum: ["CREATED", "CONFIGURED", "IN_PROGRESS", "COMPLETED"],
     default: "CREATED"
   },
+  requiresRevalidation: { type: Boolean, default: false },
   passedCount: {
     type: Number,
     default: 0,

@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/utils/formatDate';
 import React from 'react';
 import { Card } from '../../ui/card';
 import { Badge } from '../../ui/badge';
@@ -79,7 +80,7 @@ export function FinalCompletedTransformersList({
                                         </td>
                                         <td className="p-4 text-gray-600">
                                             {t.testHistory?.final_test?.timestamp
-                                                ? new Date(t.testHistory.final_test.timestamp).toLocaleString()
+                                                ? formatDateTime(new Date(t.testHistory.final_test.timestamp))
                                                 : 'N/A'}
                                         </td>
                                         <td className="p-4 text-gray-600">

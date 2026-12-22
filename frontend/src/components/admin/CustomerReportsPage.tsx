@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRouteState } from '../../utils/useRouteState';
 import { Card } from '../ui/card';
 import { Button } from '../ui/button';
 import { CTReportsList } from '../tester/CTReportsList';
@@ -10,7 +10,7 @@ interface CustomerReportsPageProps {
 }
 
 export function CustomerReportsPage({ onBack }: CustomerReportsPageProps) {
-  const [activeTab, setActiveTab] = useState<'CT' | 'PT'>('CT');
+  const [activeTab, setActiveTab] = useRouteState<"CT" | "PT">("report-type", "CT", {clear:["job","unit","customer-job"]});
 
   return (
     <div className="space-y-4">

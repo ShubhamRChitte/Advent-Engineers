@@ -1,4 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useRouteState } from '../../utils/useRouteState';
+import { routeOrder, routeTransformer } from '../../utils/routeData';
+import { useEffect } from 'react';
 import axios from '@/utils/axiosConfig';
 import { AfterPrimaryOrdersList } from './AfterPrimaryOrdersList';
 import { AfterPrimaryTransformersList, Transformer as AfterPrimaryTransformer } from './AfterPrimaryTransformersList';
@@ -46,12 +48,12 @@ interface AfterPrimaryTestingModuleProps {
 }
 
 export function AfterPrimaryTestingModule({ userName }: AfterPrimaryTestingModuleProps) {
-  const [currentView, setCurrentView] = useState<ViewType>('orders');
-  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
-  const [selectedTransformer, setSelectedTransformer] = useState<AfterPrimaryTransformer | null>(null);
-  const [selectedCore, setSelectedCore] = useState<CoreConfig | null>(null);
-  const [selectedPrimary, setSelectedPrimary] = useState<string>('');
-  const [selectedSecondary, setSelectedSecondary] = useState<string>('');
+  const [currentView, setCurrentView] = useRouteState<ViewType>("test-step", "orders");
+  const [selectedOrder, setSelectedOrder] = useRouteState<Order | null>("order", null, {load: routeOrder, clear: ["unit", "core", "test-step"]});
+  const [selectedTransformer, setSelectedTransformer] = useRouteState<AfterPrimaryTransformer | null>("unit", null, {load: routeTransformer, id: value => value?.uniqueId || "", clear: ["core"]});
+  const [selectedCore, setSelectedCore] = useRouteState<CoreConfig | null>("core", null);
+  const [selectedPrimary, setSelectedPrimary] = useRouteState<string>("primary-current", "");
+  const [selectedSecondary, setSelectedSecondary] = useRouteState<string>("secondary-current", "");
 
   // ── CT Delay Timer (after_primary: coreCount drives 5min vs 20min) ────────
   const apCoreCount = (selectedTransformer as any)?.cores?.length

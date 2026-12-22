@@ -1,3 +1,5 @@
+import { WorkflowBreadcrumbs } from '../common/WorkflowBreadcrumbs';
+import { useRouteState } from '../../utils/useRouteState';
 import { useState } from 'react';
 import { User } from '../../App';
 import { EntrySidebar } from './EntrySidebar';
@@ -16,18 +18,18 @@ interface EntryOperatorLayoutProps {
 }
 
 export function EntryOperatorLayout({ user, onLogout }: EntryOperatorLayoutProps) {
-  const [activeView, setActiveView] = useState('dashboard');
+  const [activeView, setActiveView] = useRouteState("view", "dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const renderView = () => {
     switch (activeView) {
       case 'dashboard':
-        return <EntryDashboard />;
+        return <EntryDashboard onAddOrder={() => setActiveView('add-order')} onManageVendors={() => setActiveView('vendors')} />;
       case 'add-order':
         return <OrderManagementModule />;
       case 'orders-list':
-        return <OrdersListViewEnhanced />;
+        return <OrdersListViewEnhanced userRole={user.role} />;
       case 'vendors':
         return <VendorManagement />;
       case 'reports':
@@ -35,7 +37,7 @@ export function EntryOperatorLayout({ user, onLogout }: EntryOperatorLayoutProps
       case 'employees':
         return <EmployeeManagement />;
       default:
-        return <EntryDashboard />;
+        return <EntryDashboard onAddOrder={() => setActiveView('add-order')} onManageVendors={() => setActiveView('vendors')} />;
     }
   };
 
@@ -47,6 +49,7 @@ export function EntryOperatorLayout({ user, onLogout }: EntryOperatorLayoutProps
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
         <EntryHeader user={user} onLogout={onLogout} onMenuClick={() => setSidebarOpen(true)} menuOpen={sidebarOpen} />
         <main className="app-main-content flex-1 min-w-0 overflow-y-auto bg-slate-50">
+          <WorkflowBreadcrumbs />
           {renderView()}
         </main>
       </div>

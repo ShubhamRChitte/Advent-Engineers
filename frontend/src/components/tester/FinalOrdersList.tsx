@@ -1,3 +1,7 @@
+import { formatDate } from '@/utils/formatDate';
+import { useRouteState } from '../../utils/useRouteState';
+import { queueStatus } from '../../utils/queueStatus';
+import { LoadState } from '../common/LoadState';
 import { useState, useEffect } from 'react';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
@@ -33,21 +37,22 @@ export function FinalOrdersList({ onStartTesting }: FinalOrdersListProps) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedStatus, setSelectedStatus] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useRouteState("queue-search", "", {replace: true});
+  const [selectedStatus, setSelectedStatus] = useRouteState<string>("queue-status", "all", {replace: true});
 
   useEffect(() => {
     fetchOrders();
-  }, []);
+  }, [selectedStatus]);
 
   const fetchOrders = async () => {
+    setLoading(true); setError("");
     try {
       setLoading(true);
       // Ensure we are hitting the correct endpoint. 
       // Assuming the backend handles "Final" stage filtering based on the logged-in user's role 
       // or returns all assigned orders which we might need to filter if the backend doesn't.
       // For now, mirroring SecondaryOrdersList behavior.
-      const response = await axios.get(`/assigneed_orders?type=active&stage=final`, {
+      const response = await axios.get(`/assigneed_orders?type=${selectedStatus === "completed" ? "history" : "active"}&stage=final`, {
         withCredentials: true
       });
       setOrders(response.data);
@@ -78,20 +83,12 @@ export function FinalOrdersList({ onStartTesting }: FinalOrdersListProps) {
     }
   };
 
+  if (error) return <LoadState error={error} onRetry={fetchOrders} subject="assigned orders" />;
   if (loading) {
     return (
       <div className="flex justify-center items-center h-64">
         <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
         <span className="ml-2 text-gray-600">Loading final testing orders...</span>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="p-8 text-center text-red-600">
-        {error}
-        <Button variant="link" onClick={fetchOrders}>Retry</Button>
       </div>
     );
   }
@@ -115,21 +112,15 @@ export function FinalOrdersList({ onStartTesting }: FinalOrdersListProps) {
       matchesSearch = jobMatch || isTransformerSearch || (order.clientName || order.client || '').toLowerCase().includes(q);
     }
 
-    const normalizedStatus = (order.status || '').toLowerCase();
-    const isCompleted = normalizedStatus === 'completed' || normalizedStatus === 'shipped';
 
-    if (selectedStatus === 'all') return matchesSearch;
-    if (selectedStatus === 'assigned') return matchesSearch && !isCompleted;
-    if (selectedStatus === 'in-testing') return matchesSearch && !isCompleted;
-    if (selectedStatus === 'completed') return matchesSearch && isCompleted;
-    return matchesSearch && (status === selectedStatus.toLowerCase());
+    return matchesSearch && (selectedStatus === 'all' || queueStatus(order.status) === selectedStatus);
   });
 
   const statusCounts = {
     all: orders.length,
-    assigned: orders.filter((o) => (o.status || '').toLowerCase() !== 'completed' && (o.status || '').toLowerCase() !== 'shipped').length,
-    inTesting: orders.filter((o) => (o.status || '').toLowerCase() !== 'completed').length,
-    completed: orders.filter((o) => (o.status || '').toLowerCase() === 'completed' || (o.status || '').toLowerCase() === 'shipped').length,
+    assigned: orders.filter(order => queueStatus(order.status) === 'assigned').length,
+    inTesting: orders.filter(order => queueStatus(order.status) === 'in-testing').length,
+    completed: orders.filter(order => queueStatus(order.status) === 'completed').length
   };
 
   return (
@@ -198,7 +189,7 @@ export function FinalOrdersList({ onStartTesting }: FinalOrdersListProps) {
                         </Badge>
                       </td>
                       <td className="p-4 text-sm">
-                        {new Date((order as any).createdAt || order.assignedDate || order.deadline).toLocaleDateString()}
+                        {formatDate(new Date((order as any).createdAt || order.assignedDate || order.deadline))}
                       </td>
                       <td className="p-4">
                         <div className="flex justify-center gap-2">

@@ -1,4 +1,8 @@
-import { useEffect, useState } from 'react';
+import { formatDateTime } from '@/utils/formatDate';
+import { WorkflowBreadcrumbs } from '../common/WorkflowBreadcrumbs';
+import { LoadState } from '../common/LoadState';
+import { useRouteState, openQueue } from '../../utils/useRouteState';
+import { useState } from 'react';
 import { User } from '../../App';
 import { TesterSidebar } from './TesterSidebar';
 import { TesterHeader } from './TesterHeader';
@@ -39,16 +43,11 @@ interface TesterLayoutProps {
 }
 
 export function TesterLayout({ user, onLogout, onSwitchRole }: TesterLayoutProps) {
-  const [activeView, _setActiveView] = useState(() => 'home');
+  const [activeView, _setActiveView] = useRouteState("view", "home");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
-  useEffect(() => {
-    localStorage.setItem(`${user.role}_activeView`, 'home');
-    _setActiveView('home');
-  }, [user.role]);
-
-  const { stats, recentActivity, loading } = useTesterStats(user.role, user.name);
+  const { stats, recentActivity, loading, error, refresh } = useTesterStats(user.role, user.name);
 
   const [selectedOrderId, _setSelectedOrderId] = useState<string | null>(() => {
     return localStorage.getItem(`${user.role}_selectedOrderId`);
@@ -86,7 +85,7 @@ export function TesterLayout({ user, onLogout, onSwitchRole }: TesterLayoutProps
               <span className={`text-xs px-2 py-1 rounded-full ${act.status === 'Completed' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'}`}>
                 {act.status}
               </span>
-              <p className="text-[10px] text-gray-400 mt-1">{new Date(act.time).toLocaleString()}</p>
+              <p className="text-[10px] text-gray-400 mt-1">{formatDateTime(new Date(act.time))}</p>
             </div>
           </div>
         ))}
@@ -95,6 +94,7 @@ export function TesterLayout({ user, onLogout, onSwitchRole }: TesterLayoutProps
   };
 
   const renderView = () => {
+    if (activeView === "home" && error) return <LoadState error={error} onRetry={refresh} subject="workload statistics" />;
     // Notifications view for all testers
     if (activeView === 'notifications') {
       return <TesterNotifications 
@@ -143,17 +143,17 @@ export function TesterLayout({ user, onLogout, onSwitchRole }: TesterLayoutProps
           <div className="space-y-6">
             <div>
               <h2 className="text-2xl font-bold text-gray-800">Core Testing Dashboard</h2>
-              <p className="text-gray-500 mt-1">Real-time status of your assigned core testing tasks</p>
+              <p className="text-gray-500 mt-1">Real-time status of your assigned core testing tasks. Counts show your assigned units; completions use the current IST month. Queues include available work and all-time history.</p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <Card className="p-6 hover:shadow-lg transition-all cursor-pointer border-t-4 border-t-[#003a70]" onClick={() => setActiveView('core-tracking')}>
+              <Card className="p-6 hover:shadow-lg transition-all cursor-pointer border-t-4 border-t-[#003a70]" role="button" tabIndex={0} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActiveView("core-tracking"); } }} onClick={() => setActiveView("core-tracking")}>
                 <ClipboardCheck className="w-10 h-10 text-[#003a70] mb-4" />
                 <h3 className="font-semibold text-gray-800">Assigned Orders</h3>
                 <p className="text-gray-500 text-sm mt-2">View and perform testing on assigned core orders</p>
               </Card>
 
-              <Card className="p-6 bg-white border-l-4 border-l-blue-500 shadow-sm">
+              <Card className="p-6 bg-white border-l-4 border-l-blue-500 shadow-sm" onClick={() => openQueue(user.role === "core-tester" ? "core-tracking" : "testing", {"queue-status": "all"})}>
                 <Activity className="w-10 h-10 text-blue-500 mb-4" />
                 <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wider">Active Units</h3>
                 {loading ? <Skeleton className="h-9 w-16 mt-1" /> : <p className="text-3xl font-bold text-gray-900 mt-1">{stats.activeTests}</p>}
@@ -163,7 +163,7 @@ export function TesterLayout({ user, onLogout, onSwitchRole }: TesterLayoutProps
                 </div>
               </Card>
 
-              <Card className="p-6 bg-white border-l-4 border-l-green-500 shadow-sm">
+              <Card className="p-6 bg-white border-l-4 border-l-green-500 shadow-sm" onClick={() => openQueue(user.role === "core-tester" ? "core-tracking" : "testing", {"queue-status": "completed", "core-tab": "orders"})}>
                 <CheckCircle2 className="w-10 h-10 text-green-500 mb-4" />
                 <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wider">Completed (Month)</h3>
                 {loading ? <Skeleton className="h-9 w-16 mt-1" /> : <p className="text-3xl font-bold text-gray-900 mt-1">{stats.completedTests}</p>}
@@ -205,17 +205,17 @@ export function TesterLayout({ user, onLogout, onSwitchRole }: TesterLayoutProps
           <div className="space-y-6">
             <div>
               <h2 className="text-2xl font-bold text-gray-800">Secondary Testing Dashboard</h2>
-              <p className="text-gray-500 mt-1">Manage secondary testing for assigned transformers</p>
+              <p className="text-gray-500 mt-1">Manage secondary testing for assigned transformers. Counts show your assigned units; completions use the current IST month. Queues include available work and all-time history.</p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <Card className="p-6 hover:shadow-lg transition-all cursor-pointer border-t-4 border-t-purple-600" onClick={() => setActiveView('testing')}>
+              <Card className="p-6 hover:shadow-lg transition-all cursor-pointer border-t-4 border-t-purple-600" role="button" tabIndex={0} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActiveView("testing"); } }} onClick={() => setActiveView("testing")}>
                 <ClipboardCheck className="w-10 h-10 text-purple-600 mb-4" />
                 <h3 className="font-semibold text-gray-800">Assigned Orders</h3>
                 <p className="text-gray-500 text-sm mt-2">View and perform secondary testing on assigned orders</p>
               </Card>
 
-              <Card className="p-6 bg-white border-l-4 border-l-blue-500 shadow-sm">
+              <Card className="p-6 bg-white border-l-4 border-l-blue-500 shadow-sm" onClick={() => openQueue(user.role === "core-tester" ? "core-tracking" : "testing", {"queue-status": "all"})}>
                 <Activity className="w-10 h-10 text-blue-500 mb-4" />
                 <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wider">Units In Progress</h3>
                 {loading ? <Skeleton className="h-9 w-16 mt-1" /> : <p className="text-3xl font-bold text-gray-900 mt-1">{stats.activeTests}</p>}
@@ -225,9 +225,9 @@ export function TesterLayout({ user, onLogout, onSwitchRole }: TesterLayoutProps
                 </div>
               </Card>
 
-              <Card className="p-6 bg-white border-l-4 border-l-green-500 shadow-sm">
+              <Card className="p-6 bg-white border-l-4 border-l-green-500 shadow-sm" onClick={() => openQueue(user.role === "core-tester" ? "core-tracking" : "testing", {"queue-status": "completed", "core-tab": "orders"})}>
                 <CheckCircle2 className="w-10 h-10 text-green-500 mb-4" />
-                <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wider">Units Completed</h3>
+                <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wider">Units Completed (Month)</h3>
                 {loading ? <Skeleton className="h-9 w-16 mt-1" /> : <p className="text-3xl font-bold text-gray-900 mt-1">{stats.completedTests}</p>}
                 <div className="flex items-center mt-2 text-xs text-green-600">
                   <Activity className="w-3 h-3 mr-1" />
@@ -265,17 +265,17 @@ export function TesterLayout({ user, onLogout, onSwitchRole }: TesterLayoutProps
           <div className="space-y-6">
             <div>
               <h2 className="text-2xl font-bold text-gray-800">Final Testing Hub</h2>
-              <p className="text-gray-500 mt-1">Final inspection and quality assurance dashboard</p>
+              <p className="text-gray-500 mt-1">Final inspection and quality assurance dashboard. Counts show your assigned units; completions use the current IST month. Queues include available work and all-time history.</p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <Card className="p-6 hover:shadow-lg transition-all cursor-pointer border-t-4 border-t-green-600" onClick={() => setActiveView('testing')}>
+              <Card className="p-6 hover:shadow-lg transition-all cursor-pointer border-t-4 border-t-green-600" role="button" tabIndex={0} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActiveView("testing"); } }} onClick={() => setActiveView("testing")}>
                 <ClipboardCheck className="w-10 h-10 text-green-600 mb-4" />
                 <h3 className="font-semibold text-gray-800">Ready for Final Test</h3>
                 <p className="text-gray-500 text-sm mt-2">Inspect and approve units for shipping</p>
               </Card>
 
-              <Card className="p-6 bg-white border-l-4 border-l-blue-500 shadow-sm">
+              <Card className="p-6 bg-white border-l-4 border-l-blue-500 shadow-sm" onClick={() => openQueue(user.role === "core-tester" ? "core-tracking" : "testing", {"queue-status": "all"})}>
                 <Activity className="w-10 h-10 text-blue-500 mb-4" />
                 <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wider">Active Inspections</h3>
                 {loading ? <Skeleton className="h-9 w-16 mt-1" /> : <p className="text-3xl font-bold text-gray-900 mt-1">{stats.activeTests}</p>}
@@ -285,9 +285,9 @@ export function TesterLayout({ user, onLogout, onSwitchRole }: TesterLayoutProps
                 </div>
               </Card>
 
-              <Card className="p-6 bg-white border-l-4 border-l-green-500 shadow-sm">
+              <Card className="p-6 bg-white border-l-4 border-l-green-500 shadow-sm" onClick={() => openQueue(user.role === "core-tester" ? "core-tracking" : "testing", {"queue-status": "completed", "core-tab": "orders"})}>
                 <CheckCircle2 className="w-10 h-10 text-green-500 mb-4" />
-                <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wider">Shipped / Completed</h3>
+                <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wider">Units Completed (Month)</h3>
                 {loading ? <Skeleton className="h-9 w-16 mt-1" /> : <p className="text-3xl font-bold text-gray-900 mt-1">{stats.completedTests}</p>}
                 <div className="flex items-center mt-2 text-xs text-green-600">
                   <Activity className="w-3 h-3 mr-1" />
@@ -325,17 +325,17 @@ export function TesterLayout({ user, onLogout, onSwitchRole }: TesterLayoutProps
           <div className="space-y-6">
             <div>
               <h2 className="text-2xl font-bold text-gray-800">Primary Testing Hub</h2>
-              <p className="text-gray-500 mt-1">Managing units after primary testing phase</p>
+              <p className="text-gray-500 mt-1">Managing units after primary testing phase. Counts show your assigned units; completions use the current IST month. Queues include available work and all-time history.</p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <Card className="p-6 hover:shadow-lg transition-all cursor-pointer border-t-4 border-t-orange-500" onClick={() => setActiveView('testing')}>
+              <Card className="p-6 hover:shadow-lg transition-all cursor-pointer border-t-4 border-t-orange-500" role="button" tabIndex={0} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActiveView("testing"); } }} onClick={() => setActiveView("testing")}>
                 <ClipboardCheck className="w-10 h-10 text-orange-500 mb-4" />
                 <h3 className="font-semibold text-gray-800">Assigned Units</h3>
                 <p className="text-gray-500 text-sm mt-2">Perform testing on units after primary phase</p>
               </Card>
 
-              <Card className="p-6 bg-white border-l-4 border-l-blue-500 shadow-sm">
+              <Card className="p-6 bg-white border-l-4 border-l-blue-500 shadow-sm" onClick={() => openQueue(user.role === "core-tester" ? "core-tracking" : "testing", {"queue-status": "all"})}>
                 <Activity className="w-10 h-10 text-blue-500 mb-4" />
                 <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wider">Units in Primary</h3>
                 {loading ? <Skeleton className="h-9 w-16 mt-1" /> : <p className="text-3xl font-bold text-gray-900 mt-1">{stats.activeTests}</p>}
@@ -345,7 +345,7 @@ export function TesterLayout({ user, onLogout, onSwitchRole }: TesterLayoutProps
                 </div>
               </Card>
 
-              <Card className="p-6 bg-white border-l-4 border-l-green-500 shadow-sm">
+              <Card className="p-6 bg-white border-l-4 border-l-green-500 shadow-sm" onClick={() => openQueue(user.role === "core-tester" ? "core-tracking" : "testing", {"queue-status": "completed", "core-tab": "orders"})}>
                 <CheckCircle2 className="w-10 h-10 text-green-500 mb-4" />
                 <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wider">Month Completions</h3>
                 {loading ? <Skeleton className="h-9 w-16 mt-1" /> : <p className="text-3xl font-bold text-gray-900 mt-1">{stats.completedTests}</p>}
@@ -391,6 +391,7 @@ export function TesterLayout({ user, onLogout, onSwitchRole }: TesterLayoutProps
           <TesterHeader user={user} onLogout={onLogout} onSwitchRole={onSwitchRole} onMenuClick={() => setSidebarOpen(true)} menuOpen={sidebarOpen} />
         </div>
         <main className="app-main-content flex-1 min-w-0 overflow-y-auto print:overflow-visible print:h-auto print:p-0">
+          <WorkflowBreadcrumbs />
           {renderView()}
         </main>
       </div>

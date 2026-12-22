@@ -1,3 +1,7 @@
+import { formatDate } from '@/utils/formatDate';
+import { validateOrderField, orderFieldLabels } from '../../utils/orderValidation';
+import { VendorManagement } from './VendorManagement';
+import { Dialog, DialogContent } from '../ui/dialog';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Card } from '../ui/card';
@@ -32,7 +36,10 @@ interface EnhancedOrderFormProps {
 }
 
 export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, isEntryOperator = false, initialData }: EnhancedOrderFormProps & { isEntryOperator?: boolean }) {
-  const isEditMode = !!initialData;
+  const isEditMode = !!initialData?._id;
+  const [createdVendors, setCreatedVendors] = useState<any[]>([]);
+  const [creatingVendorFor, setCreatingVendorFor] = useState<number | null>(null);
+  const vendors = [...allVendors, ...createdVendors];
   const [clientName, setClientName] = useState(initialData?.clientName || '');
   const [clientContact, setClientContact] = useState(initialData?.clientContactNo || initialData?.clientContact || '');
   const [quantity, setQuantity] = useState(initialData?.quantity?.toString() || '1');
@@ -43,39 +50,11 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
 
   // Initialize from transformer prop if available, else empty
   const [transformerType, setTransformerType] = useState(initialData?.transformerType || transformer?.type || '');
-  const [numberOfCores, setNumberOfCores] = useState(initialData?.noOfCores?.toString() || transformer?.cores.toString() || '1');
-
-  // Real-time Validation Engine
-  const validateEnhancedField = (field: string, value: string): string | null => {
-    switch (field) {
-      case 'clientName':
-        return !value.trim() ? 'Client Name is required' : null;
-      case 'clientContact':
-        if (value.trim().length > 10) return 'your contact no must be 10 digits';
-        if (value.trim().length > 0 && !/^[0-9]+$/.test(value.trim())) return 'character cannot add only the digits are requires';
-        return null;
-      case 'quantity':
-        return (!value || parseInt(value) < 1) ? 'Valid quantity required (>0)' : null;
-      case 'numberOfCores':
-        return (!value || parseInt(value) < 1 || parseInt(value) > 5) ? 'Number of cores must be 1-5' : null;
-      case 'transformerType':
-        return !value ? 'Type is required' : null;
-      case 'isStandard':
-        return !value ? 'IS Standard is required' : null;
-      case 'voltageRating':
-        return !value ? 'Nominal System Voltage is required' : null;
-      case 'burden':
-        return !value.trim() ? 'Burden is required' : null;
-      case 'ratedSecondaryCurrent':
-        return !value ? 'Rated Secondary Current is required' : null;
-      default:
-        return null;
-    }
-  };
+  const [numberOfCores, setNumberOfCores] = useState((initialData?.noOfCores ?? initialData?.numberOfCores)?.toString() || transformer?.cores.toString() || '1');
 
   const handleInputChange = (field: string, value: string, setter: React.Dispatch<React.SetStateAction<any>>) => {
     setter(value);
-    const errorMsg = validateEnhancedField(field, value);
+    const errorMsg = validateOrderField(field, value, false);
     if (errorMsg) {
       setFormErrors(prev => ({ ...prev, [field]: errorMsg }));
     } else {
@@ -111,27 +90,29 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
   const [primaryCurrents, setPrimaryCurrents] = useState<string[]>(initialData?.primaryCurrents || []);
   const [isCustomPrimaryCurrent, setIsCustomPrimaryCurrent] = useState(false);
   const [customPrimaryCurrentInput, setCustomPrimaryCurrentInput] = useState('');
-  const [burden, setBurden] = useState(initialData?.burden?.toString() || '');
-  const [stc, setStc] = useState(initialData?.stc || '');
+  const [burden, setBurden] = useState((initialData?.burden ?? initialData?.parameters?.burden)?.toString() || '');
+  const [stc, setStc] = useState((initialData?.stc ?? initialData?.parameters?.stc) || '');
 
   // PT Specific Voltage Parameters
-  const [ratedPrimaryVoltage, setRatedPrimaryVoltage] = useState(initialData?.ratedPrimaryVoltage || '');
+  const [ratedPrimaryVoltage, setRatedPrimaryVoltage] = useState((initialData?.ratedPrimaryVoltage ?? initialData?.parameters?.ratedPrimaryVoltage) || '');
   const [isCustomPrimaryVoltage, setIsCustomPrimaryVoltage] = useState(false);
-  const [ratedSecondaryVoltage, setRatedSecondaryVoltage] = useState(initialData?.ratedSecondaryVoltage || '');
+  const [ratedSecondaryVoltage, setRatedSecondaryVoltage] = useState((initialData?.ratedSecondaryVoltage ?? initialData?.parameters?.ratedSecondaryVoltage) || '');
   const [isCustomSecondaryVoltage, setIsCustomSecondaryVoltage] = useState(false);
 
   // Additional parameters
-  const [additionalParams, setAdditionalParams] = useState<AdditionalParameter[]>([]);
+  const [additionalParams, setAdditionalParams] = useState<AdditionalParameter[]>(initialData?.additionalParams || []);
 
   // Images state
-  const [images, setImages] = useState<File[]>([]);
+  const [images, setImages] = useState<File[]>(initialData?.images?.filter((image: any) => image instanceof File) || []);
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files) return;
-
-    // Store actual File objects
-    setImages(prev => [...prev, ...Array.from(files)]);
+  const addImages = (files: FileList | File[]) => {
+    const valid = Array.from(files).filter(file => /^(image\/(png|jpeg)|application\/pdf)$/.test(file.type) && file.size <= 10 * 1024 * 1024);
+    if (valid.length !== files.length) toast.error("Choose PNG, JPG, or PDF files up to 10MB each.");
+    setImages(prev => [...prev, ...valid]);
+  };
+  const handleImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    if (event.target.files) addImages(event.target.files);
+    event.target.value = "";
   };
 
   const handleRemoveImage = (index: number) => {
@@ -211,31 +192,13 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
   };
 
   const handleSubmit = () => {
-    // Explicit Validation Check before submission
-    const errors: Record<string, string> = {};
-    if (!clientName.trim()) errors['clientName'] = 'Client Name is required';
-    if (!clientContact.trim()) errors['clientContact'] = 'Contact No is required';
-    else if (!/^[0-9]+$/.test(clientContact.trim())) errors['clientContact'] = 'character cannot add only the digits are requires';
-    else if (clientContact.trim().length !== 10) errors['clientContact'] = 'your contact no must be 10 digits';
-
-    if (!quantity || parseInt(quantity) < 1) errors['quantity'] = 'Valid quantity required (>0)';
-    if (!numberOfCores || parseInt(numberOfCores) < 1 || parseInt(numberOfCores) > 5) errors['numberOfCores'] = 'Number of cores must be 1-5';
-    if (!transformerType) errors['transformerType'] = 'Type is required';
-
-    if (!burden.trim()) errors['burden'] = 'Burden is required';
-    if (!voltageRating) errors['voltageRating'] = 'Nominal System Voltage is required';
-
-    if (transformerType === 'CT' && primaryCurrents.length === 0) {
-      errors['primaryCurrents'] = 'Primary Current is required';
-    }
-
-    if (transformerType === 'PT') {
-      if (!ratedPrimaryVoltage) errors['ratedPrimaryVoltage'] = 'Primary Voltage is required';
-      if (!ratedSecondaryVoltage) errors['ratedSecondaryVoltage'] = 'Secondary Voltage is required';
-    }
-
+    const values: Record<string, string> = { clientName, clientContact, quantity, numberOfCores, transformerType, isStandard, burden, voltageRating,
+      ...(transformerType === 'PT' ? { ratedPrimaryVoltage, ratedSecondaryVoltage } : { primaryCurrents: primaryCurrents.join(',') }) };
+    const errors = Object.fromEntries(Object.entries(values).map(([field, value]) => [field, validateOrderField(field, value)]).filter(([, error]) => error)) as Record<string, string>;
+    if (transformerType === 'CT' && coreConfigs.some(core => !core.vendorNo)) errors.coreConfigs = 'Select a vendor for each core.';
     if (Object.keys(errors).length > 0) {
-      setFormErrors(prev => ({ ...prev, ...errors }));
+      setFormErrors(errors);
+      requestAnimationFrame(() => { const field = document.querySelector<HTMLElement>('[aria-invalid="true"]'); field?.focus(); field?.scrollIntoView({ block: "center", behavior: "smooth" }); });
       toast.error("Please fix the validation errors marked in red.");
       return;
     }
@@ -249,7 +212,7 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
     }
 
     const orderData = {
-      orderDate: new Date().toLocaleDateString(),
+      orderDate: formatDate(new Date()),
       clientName,
       clientContact,
       transformerName: transformer?.name || transformerType,
@@ -279,25 +242,26 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
         ratedSecondaryVoltage: transformerType === 'PT' ? ratedSecondaryVoltage : undefined,
       },
       images,
+      additionalParams,
       coreVendors: {
         metering: coreConfigs.filter(c => c.coreType === 'metering').flatMap((c, index) => {
           const ids = c.vendorNo ? c.vendorNo.split(',') : [];
           return ids.map(id => {
-            const v = allVendors.find(v => String(v._id) === id);
+            const v = vendors.find(v => String(v._id) === id);
             return { serialNo: index + 1, name: v ? v.vendor_name : 'Unknown' };
           });
         }),
         protection: coreConfigs.filter(c => c.coreType === 'protection').flatMap((c, index) => {
           const ids = c.vendorNo ? c.vendorNo.split(',') : [];
           return ids.map(id => {
-            const v = allVendors.find(v => String(v._id) === id);
+            const v = vendors.find(v => String(v._id) === id);
             return { serialNo: index + 1, name: v ? v.vendor_name : 'Unknown' };
           });
         }),
         ps: coreConfigs.filter(c => c.coreType === 'ps').flatMap((c, index) => {
           const ids = c.vendorNo ? c.vendorNo.split(',') : [];
           return ids.map(id => {
-            const v = allVendors.find(v => String(v._id) === id);
+            const v = vendors.find(v => String(v._id) === id);
             return { serialNo: index + 1, name: v ? v.vendor_name : 'Unknown' };
           });
         }),
@@ -321,6 +285,14 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
 
   return (
     <div className="space-y-6">
+      <Dialog open={creatingVendorFor !== null} onOpenChange={open => { if (!open) setCreatingVendorFor(null); }}>
+        <DialogContent><VendorManagement registrationOnly onRegistered={vendor => {
+          setCreatedVendors(prev => [...prev, vendor]);
+          if (creatingVendorFor !== null) handleCoreVendorChange(creatingVendorFor, [coreConfigs[creatingVendorFor]?.vendorNo, vendor._id].filter(Boolean).join(','));
+          setCreatingVendorFor(null);
+        }} /></DialogContent>
+      </Dialog>
+      {Object.keys(formErrors).length > 0 && <div role="alert" className="p-4 border rounded text-red-700"><p>Please check these fields:</p><ul>{Object.keys(formErrors).map(field => <li key={field}><a href={"#order-" + field} onClick={event => { event.preventDefault(); document.getElementById("order-" + field)?.focus(); }}>{orderFieldLabels[field] || field}</a></li>)}</ul></div>}
       {/* Header */}
       <div className="flex items-center gap-4">
         <Button variant="outline" size="sm" onClick={onBack} className="gap-2">
@@ -352,9 +324,9 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
               <h3 className="font-semibold mb-4  text-blue-700">Transformer Details</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <Label className={formErrors['transformerType'] ? "text-red-600" : ""}>Type *</Label>
+                  <Label htmlFor="order-transformerType" className={formErrors['transformerType'] ? "text-red-600" : ""}>Type *</Label>
                   <select
-                    value={transformerType}
+                    id="order-transformerType" aria-invalid={!!formErrors.transformerType} value={transformerType}
                     onChange={(e) => {
                       const newType = e.target.value;
                       handleInputChange('transformerType', newType, setTransformerType);
@@ -377,9 +349,9 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
                 </div>
                 {transformerType && (
                   <div>
-                    <Label className={formErrors['isStandard'] ? "text-red-600" : ""}>IS Standard *</Label>
+                    <Label htmlFor="order-isStandard" className={formErrors['isStandard'] ? "text-red-600" : ""}>IS Standard *</Label>
                     <select
-                      value={isStandard}
+                      id="order-isStandard" aria-invalid={!!formErrors.isStandard} value={isStandard}
                       onChange={(e) => handleInputChange('isStandard', e.target.value, setIsStandard)}
                       className={`w-full mt-1 h-10 px-3 rounded-md border bg-white ${formErrors['isStandard'] ? "border-red-500 bg-red-50" : "border-gray-300"}`}
                     >
@@ -459,7 +431,7 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
                       <Input
                         className="mt-1"
                         placeholder="Custom Voltage"
-                        value={voltageRating}
+                        id="order-voltageRating" aria-label="Nominal System Voltage" aria-invalid={!!formErrors.voltageRating} value={voltageRating}
                         onChange={e => setVoltageRating(e.target.value)}
                       />
                     )}
@@ -474,20 +446,20 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
             <h3 className="pb-2 border-b-2 border-gray-200">Client Details</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <Label className={formErrors['clientName'] ? "text-red-600" : ""}>Client Name *</Label>
+                <Label htmlFor="order-clientName" className={formErrors['clientName'] ? "text-red-600" : ""}>Client Name *</Label>
                 <Input
                   placeholder="Enter client name"
-                  value={clientName}
+                  id="order-clientName" aria-invalid={!!formErrors.clientName} value={clientName}
                   onChange={(e) => handleInputChange('clientName', e.target.value, setClientName)}
                   className={`mt-1 ${formErrors['clientName'] ? "border-red-500 bg-red-50" : ""}`}
                 />
                 {formErrors['clientName'] && <span className="text-xs text-red-600 font-semibold">{formErrors['clientName']}</span>}
               </div>
               <div>
-                <Label className={formErrors['clientContact'] ? "text-red-600" : ""}>Client Contact Number *</Label>
+                <Label htmlFor="order-clientContact" className={formErrors['clientContact'] ? "text-red-600" : ""}>Client Contact Number *</Label>
                 <Input
                   placeholder="Enter contact number"
-                  value={clientContact}
+                  id="order-clientContact" aria-invalid={!!formErrors.clientContact} value={clientContact}
                   onKeyDown={(e) => {
                     // Bypass control keys
                     if (e.ctrlKey || e.metaKey || ["Backspace", "Delete", "Tab", "ArrowLeft", "ArrowRight", "Enter"].includes(e.key)) {
@@ -496,7 +468,7 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
                     // Prevent any non-digit character from even entering the browser DOM
                     if (!/^[0-9]$/.test(e.key)) {
                       e.preventDefault();
-                      setFormErrors(prev => ({ ...prev, clientContact: 'character cannot add only the digits are requires' }));
+                      setFormErrors(prev => ({ ...prev, clientContact: 'Contact number must contain digits only.' }));
                     }
                   }}
                   onChange={(e) => {
@@ -516,25 +488,25 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
             <h3 className="pb-2 border-b-2 border-gray-200">Order Details</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <Label className={formErrors['quantity'] ? "text-red-600" : ""}>Quantity *</Label>
+                <Label htmlFor="order-quantity" className={formErrors['quantity'] ? "text-red-600" : ""}>Quantity *</Label>
                 <Input
                   type="number"
                   min="1"
                   placeholder="Enter quantity"
-                  value={quantity}
+                  id="order-quantity" aria-invalid={!!formErrors.quantity} value={quantity}
                   onChange={(e) => handleInputChange('quantity', e.target.value, setQuantity)}
                   className={`mt-1 ${formErrors['quantity'] ? "border-red-500 bg-red-50" : ""}`}
                 />
                 {formErrors['quantity'] && <span className="text-xs text-red-600 font-semibold">{formErrors['quantity']}</span>}
               </div>
               <div>
-                <Label className={formErrors['numberOfCores'] ? "text-red-600" : ""}>Number of Cores *</Label>
+                <Label htmlFor="order-numberOfCores" className={formErrors['numberOfCores'] ? "text-red-600" : ""}>Number of Cores *</Label>
                 <Input
                   type="number"
                   min="1"
                   max="5"
                   placeholder="Number of cores"
-                  value={numberOfCores}
+                  id="order-numberOfCores" aria-invalid={!!formErrors.numberOfCores} value={numberOfCores}
                   onChange={(e) => {
                     const value = e.target.value;
                     handleInputChange('numberOfCores', value, setNumberOfCores);
@@ -656,7 +628,8 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
                             <Label>Core Vendor(s) *</Label>
                             <div className="mt-1">
                               <VendorMultiSelect
-                                vendors={allVendors}
+                                vendors={vendors}
+                                onCreate={() => setCreatingVendorFor(index)}
                                 selectedIds={coreConfigs[index]?.vendorNo ? coreConfigs[index].vendorNo.split(',') : []}
                                 onChange={(ids) => handleCoreVendorChange(index, ids.join(','))}
                                 placeholder="Select Vendors"
@@ -704,7 +677,7 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
                         <Input
                           className="mt-1"
                           placeholder="Custom Primary Voltage"
-                          value={ratedPrimaryVoltage}
+                          id="order-ratedPrimaryVoltage" aria-label={orderFieldLabels.ratedPrimaryVoltage} aria-invalid={!!formErrors.ratedPrimaryVoltage} value={ratedPrimaryVoltage}
                           onChange={e => setRatedPrimaryVoltage(e.target.value)}
                         />
                       )}
@@ -734,7 +707,7 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
                         <Input
                           className="mt-1"
                           placeholder="Custom Secondary Voltage"
-                          value={ratedSecondaryVoltage}
+                          id="order-ratedSecondaryVoltage" aria-label={orderFieldLabels.ratedSecondaryVoltage} aria-invalid={!!formErrors.ratedSecondaryVoltage} value={ratedSecondaryVoltage}
                           onChange={e => setRatedSecondaryVoltage(e.target.value)}
                         />
                       )}
@@ -751,7 +724,7 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
                       {primaryCurrents.map((p, idx) => (
                         <span key={idx} className="bg-blue-100 text-blue-800 text-xs px-2 py-1 rounded-full flex items-center gap-1">
                           {p}
-                          <button onClick={() => handleRemovePrimaryCurrent(idx)} className="hover:text-blue-900"><X className="w-3 h-3" /></button>
+                          <button aria-label={`Remove primary current ${p}`} onClick={() => handleRemovePrimaryCurrent(idx)} className="hover:text-blue-900"><X className="w-3 h-3" /></button>
                         </span>
                       ))}
                     </div>
@@ -820,10 +793,10 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
                 </div>
               )}
               <div>
-                <Label className={formErrors['burden'] ? "text-red-600" : ""}>Burden *</Label>
+                <Label htmlFor="order-burden" className={formErrors['burden'] ? "text-red-600" : ""}>Burden *</Label>
                 <Input
                   placeholder="e.g., 15 VA"
-                  value={burden}
+                  id="order-burden" aria-invalid={!!formErrors.burden} value={burden}
                   onChange={(e) => handleInputChange('burden', e.target.value, setBurden)}
                   className={`mt-1 ${formErrors['burden'] ? "border-red-500 bg-red-50" : ""}`}
                 />
@@ -897,8 +870,8 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
           {/* Upload Image Section */}
           <div className="space-y-4">
             <h3 className="pb-2 border-b-2 border-gray-200">Upload Images</h3>
-            <label className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center hover:border-blue-400 transition-colors cursor-pointer block">
-              <input type="file" multiple accept="image/*,.pdf" className="hidden" onChange={handleImageUpload} />
+            <label onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); addImages(e.dataTransfer.files); }} className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center hover:border-blue-400 transition-colors cursor-pointer block">
+              <input type="file" multiple accept="image/png,image/jpeg,.pdf" className="hidden" onChange={handleImageUpload} />
               <Upload className="w-12 h-12 mx-auto text-gray-400 mb-2" />
               <p className="text-sm text-gray-600">Click to upload or drag and drop</p>
               <p className="text-xs text-gray-400 mt-1">PNG, JPG, PDF up to 10MB</p>
@@ -915,7 +888,8 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
                     ) : (
                       <img src={URL.createObjectURL(img)} alt={`Upload ${idx}`} className="w-full h-full object-contain" />
                     )}
-                    <button type="button" onClick={() => handleRemoveImage(idx)} className="absolute top-2 right-2 bg-white rounded-full p-1 shadow-md opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity z-10">
+                    <span className="absolute bottom-0 left-0 right-0 text-xs bg-white text-gray-600 px-2 truncate" title={img.name}>{img.name} ({Math.ceil(img.size / 1024)} KB)</span>
+                    <button type="button" aria-label="Remove attachment" onClick={() => handleRemoveImage(idx)} className="absolute top-2 right-2 bg-white rounded-full p-1 shadow-md opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity z-10">
                       <X className="w-4 h-4" />
                     </button>
                   </div>
@@ -951,9 +925,10 @@ interface VendorMultiSelectProps {
   selectedIds: string[];
   onChange: (ids: string[]) => void;
   placeholder: string;
+  onCreate: () => void;
 }
 
-function VendorMultiSelect({ vendors, selectedIds, onChange, placeholder }: VendorMultiSelectProps) {
+function VendorMultiSelect({ vendors, selectedIds, onChange, placeholder, onCreate }: VendorMultiSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -977,6 +952,7 @@ function VendorMultiSelect({ vendors, selectedIds, onChange, placeholder }: Vend
     <div className="relative">
       <div
         className="min-h-10 w-full p-2 border rounded-md bg-white cursor-pointer flex flex-wrap gap-2 items-center relative z-50"
+        role="button" tabIndex={0} aria-label="Select core vendors" aria-expanded={isOpen} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setIsOpen(!isOpen); } }}
         onClick={(e) => { e.preventDefault(); setIsOpen(!isOpen); }}
       >
         {selectedVendors.length > 0 ? (
@@ -989,6 +965,7 @@ function VendorMultiSelect({ vendors, selectedIds, onChange, placeholder }: Vend
                   e.stopPropagation();
                   toggleVendor(v._id);
                 }}
+                aria-label={"Remove vendor " + v.vendor_name}
                 className="hover:text-blue-900"
               >
                 <X className="w-3 h-3" />
@@ -1018,6 +995,8 @@ function VendorMultiSelect({ vendors, selectedIds, onChange, placeholder }: Vend
               filteredVendors.map(v => (
                 <div
                   key={v._id}
+                  role="checkbox" tabIndex={0} aria-checked={selectedIds.includes(v._id)} aria-label={v.vendor_no + ' - ' + v.vendor_name}
+                  onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); toggleVendor(v._id); } }}
                   className="p-2 hover:bg-blue-50 cursor-pointer flex items-center justify-between text-sm"
                   onClick={(e) => {
                     e.stopPropagation();
@@ -1035,6 +1014,7 @@ function VendorMultiSelect({ vendors, selectedIds, onChange, placeholder }: Vend
             )}
           </div>
           <div className="p-2 border-t bg-gray-50 flex justify-end">
+            <Button size="sm" variant="outline" type="button" onClick={() => { setIsOpen(false); onCreate(); }}>Create vendor</Button>
             <Button size="sm" variant="ghost" type="button" onClick={(e) => { e.stopPropagation(); setIsOpen(false); }}>Close</Button>
           </div>
         </div>

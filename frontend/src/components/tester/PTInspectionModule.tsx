@@ -1,3 +1,6 @@
+import { formatDate } from '@/utils/formatDate';
+import { LoadState } from '../common/LoadState';
+import { useRouteState } from '../../utils/useRouteState';
 import { useState, useEffect } from 'react';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
@@ -27,17 +30,19 @@ export function PTInspectionModule({ user }: PTInspectionModuleProps) {
   const [batches, setBatches]           = useState<Batch[]>([]);
   const [loading, setLoading]           = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [selectedBatch, setSelectedBatch]     = useState<Batch | null>(null);
-  const [openReport, setOpenReport]           = useState<{ batchId: string; transformerId: string } | null>(null);
-  const [searchQuery, setSearchQuery]   = useState('');
+  const [loadError, setLoadError] = useState(false);
+  const [selectedBatch, setSelectedBatch]     = useRouteState<Batch | null>("inspection-batch", null, {load: async id => {const {data} = await axios.get("/pt-inspection/batches"); return data.data.find((batch: Batch) => batch._id === id);}, clear: ["inspection-report"]});
+  const [openReport, setOpenReport]           = useRouteState<{ batchId: string; transformerId: string } | null>("inspection-report", null);
+  const [searchQuery, setSearchQuery]   = useRouteState('inspection-search', '', {replace:true});
 
   const fetchBatches = async () => {
     setLoading(true);
+    setLoadError(false);
     try {
       const res = await axios.get('/pt-inspection/batches', { withCredentials: true });
       setBatches(res.data.data || []);
     } catch {
-      setBatches([]);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -109,6 +114,8 @@ export function PTInspectionModule({ user }: PTInspectionModuleProps) {
     b.batchNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
     b.createdBy.toLowerCase().includes(searchQuery.toLowerCase())
   );
+
+  if (loadError) return <LoadState error={loadError} onRetry={fetchBatches} subject="PT inspection batches" />;
 
   const inProgressCount = batches.filter(b => b.status === 'In Progress').length;
   const completedCount  = batches.filter(b => b.status === 'Completed').length;
@@ -242,6 +249,8 @@ export function PTInspectionModule({ user }: PTInspectionModuleProps) {
             return (
               <div
                 key={batch._id}
+                role="button" tabIndex={0} aria-label={"Open inspection batch " + batch.batchNumber}
+                onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.currentTarget.click(); } }}
                 onClick={() => setSelectedBatch(batch)}
                 style={{
                   background: '#fff',
@@ -273,7 +282,7 @@ export function PTInspectionModule({ user }: PTInspectionModuleProps) {
                 </div>
                 <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '12px', lineHeight: '1.8' }}>
                   <div>By <strong style={{ color: '#374151' }}>{batch.createdBy}</strong></div>
-                  <div>{new Date(batch.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
+                  <div>{formatDate(new Date(batch.createdAt))}</div>
                   <div><strong style={{ color: '#374151' }}>{total}</strong> transformer{total !== 1 ? 's' : ''}</div>
                 </div>
                 <div>

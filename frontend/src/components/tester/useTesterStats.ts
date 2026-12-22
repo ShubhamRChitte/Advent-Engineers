@@ -24,6 +24,7 @@ export function useTesterStats(role: string, userName: string) {
   const fetchStats = useCallback(async () => {
     if (!role) return;
     setLoading(true);
+    setError(null);
     try {
       const response = await axios.get(`/dashboard/tester-stats`, {
         params: { role, userName },

@@ -1,3 +1,5 @@
+import { formatDate } from '@/utils/formatDate';
+import { formatVoltage } from '@/utils/formatVoltage';
 import React from 'react';
 import adventLogo from '../../assets/advent_logo.jpg';
 import {
@@ -13,8 +15,8 @@ interface CTTestReportViewProps {
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 function fmtDate(iso?: string) {
-    if (!iso) return new Date().toLocaleDateString('en-GB');
-    return new Date(iso).toLocaleDateString('en-GB');
+    if (!iso) return formatDate(new Date());
+    return formatDate(new Date(iso));
 }
 
 function val(v: any, fallback = '-') {
@@ -655,7 +657,7 @@ export const CTTestReportView = React.forwardRef<HTMLDivElement, CTTestReportVie
         const unitNo = transformer?.uniqueId || '—';
 
         const voltageRating = transformer?.voltageRating || order?.nominalSystemVoltage || order?.voltageRating || '—';
-        const spec = voltageRating !== '—' ? `${voltageRating} KV` : (transformer?.voltageClass || '—');
+        const spec = voltageRating !== '—' ? `${formatVoltage(voltageRating)}` : (transformer?.voltageClass || '—');
 
         // CT Ratio
         const secCurr = order?.ratedSecondaryCurrent || '1';

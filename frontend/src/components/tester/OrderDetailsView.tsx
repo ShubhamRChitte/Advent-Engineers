@@ -1,3 +1,5 @@
+import { formatDateTime } from '@/utils/formatDate';
+import { formatVoltage } from '@/utils/formatVoltage';
 import { useState, useEffect } from 'react';
 import axios from '@/utils/axiosConfig';
 import { Card } from '../ui/card';
@@ -190,7 +192,7 @@ export function OrderDetailsView({ orderId, onBack }: OrderDetailsViewProps) {
                 <Clock className="w-5 h-5 text-gray-400 mt-0.5" />
                 <div>
                   <p className="text-xs text-gray-500 uppercase tracking-wider font-semibold">Order Created</p>
-                  <p className="text-sm text-gray-700">{new Date(order.createdAt).toLocaleString()}</p>
+                  <p className="text-sm text-gray-700">{formatDateTime(new Date(order.createdAt))}</p>
                 </div>
               </div>
             </div>
@@ -207,7 +209,7 @@ export function OrderDetailsView({ orderId, onBack }: OrderDetailsViewProps) {
           <div className="space-y-4">
             <div>
               <p className="text-xs text-gray-500 uppercase font-semibold">System Voltage</p>
-              <p className="font-medium text-gray-900">{order.nominalSystemVoltage} kV</p>
+              <p className="font-medium text-gray-900">{formatVoltage(order.nominalSystemVoltage)}</p>
             </div>
             <div>
               <p className="text-xs text-gray-500 uppercase font-semibold">Burden</p>

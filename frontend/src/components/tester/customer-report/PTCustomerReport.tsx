@@ -1,3 +1,4 @@
+import { formatVoltage } from '@/utils/formatVoltage';
 import React from 'react';
 import { recordedDate, reportMetadata } from '@/utils/reportMetadata';
 import { Page1Overview } from './Page1Overview';
@@ -124,7 +125,7 @@ export function PTCustomerReport({ order, transformer, reportData, pretestData, 
     tsrfNo:          `AEPL/TSRF/${reportNo.replace('AEPL/TR/', '')}`,
     sampleIdNo:      transformer?.uniqueId || 'Not recorded',
     productName:     'Potential Transformer',
-    ratedVoltage:    order?.voltageRating ? `${order.voltageRating} KV` : 'Not recorded',
+    ratedVoltage:    order?.voltageRating ? `${formatVoltage(order.voltageRating)}` : 'Not recorded',
     vf:              '1.2 Cont. & 1.5 for 30 Sec.',
     yearOfMfg:       order?.yearOfMfg    || 'Not recorded',
     ptRatio:         order?.ratio?.[0]   || '33KV/√3/110V/√3',

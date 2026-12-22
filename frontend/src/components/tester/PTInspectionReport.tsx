@@ -1,3 +1,6 @@
+import { LoadState } from '../common/LoadState';
+import { useSaveBeforeLeave } from '../../utils/useSaveBeforeLeave';
+import { ResponsiveReport } from '../common/ResponsiveReport';
 import React, { useState, useEffect, useRef } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import { Button } from '../ui/button';
@@ -289,6 +292,8 @@ export function PTInspectionReport({
   const [saving, setSaving]       = useState(false);
   const [loading, setLoading]     = useState(true);
   const [isReadOnly, setIsReadOnly] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [reload, setReload] = useState(0);
 
   // ── Header / Customer info fields ──────────────────────────────────────────
   const [customerName,    setCustomerName]    = useState('');
@@ -366,7 +371,7 @@ export function PTInspectionReport({
     };
 
     const load = async () => {
-      setLoading(true);
+      setLoading(true); setLoadError(false);
       try {
         const res = await axios.get(`/pt-inspection/report/${batchId}/${encodeURIComponent(transformerId)}`, {
           withCredentials: true
@@ -404,13 +409,13 @@ export function PTInspectionReport({
         } else {
           populateDefaults();
         }
-      } catch {
-        populateDefaults();
+      } catch (error: any) {
+        if (error.response?.status === 404) populateDefaults(); else setLoadError(true);
       }
       setLoading(false);
     };
     load();
-  }, [batchId, transformerId, batchTransformer]);
+  }, [batchId, transformerId, batchTransformer, reload]);
 
   const collectPayload = () => ({
     customerName, description, ratio, burden, accuracyClass, voltageFactor,
@@ -422,6 +427,7 @@ export function PTInspectionReport({
     testedByName, testedByRole,
   });
 
+  const markSaved = useSaveBeforeLeave(collectPayload(), undefined, !isReadOnly && !loading && !loadError, saving);
   const handleSave = async () => {
     setSaving(true);
     try {
@@ -431,6 +437,7 @@ export function PTInspectionReport({
         { withCredentials: true }
       );
       if (res.data.success) {
+        markSaved();
         toast.success('PT Inspection report saved.');
         setIsReadOnly(true);
         onSaved?.();
@@ -450,18 +457,18 @@ export function PTInspectionReport({
 
 
 
+  if (loadError) return <LoadState error={loadError} onRetry={() => setReload(value => value + 1)} subject="inspection readings" />;
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64 text-gray-400">
+      <ResponsiveReport editing={!isReadOnly}><div className="flex items-center justify-center h-64 text-gray-400">
         <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading report...
-      </div>
+      </div></ResponsiveReport>
     );
   }
 
   return (
-    <>
-      {/* ── Toolbar ── */}
-      <div className="pt-insp-no-print flex items-center justify-between mb-4 px-1">
+    <ResponsiveReport editing={!isReadOnly}>
+<div className="test-report-toolbar no-print">
         <div className="flex items-center gap-3">
           <span className="text-sm font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-3 py-1.5 rounded-lg">
             PT Inspection Report
@@ -489,6 +496,9 @@ export function PTInspectionReport({
           </Button>
         </div>
       </div>
+<>
+      {/* ── Toolbar ── */}
+
 
       {/* ── Printable Report ── */}
       <div className="pt-insp-scroll-wrap">
@@ -766,6 +776,6 @@ export function PTInspectionReport({
           </Button>
         </div>
       )}
-    </>
+    </></ResponsiveReport>
   );
 }

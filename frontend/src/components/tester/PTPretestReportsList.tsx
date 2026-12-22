@@ -1,3 +1,7 @@
+import { formatDate } from '@/utils/formatDate';
+import { LoadState } from '../common/LoadState';
+import { useRouteState } from '../../utils/useRouteState';
+import { routeTransformer } from '../../utils/routeData';
 import { useState, useEffect, useRef } from 'react';
 import { Card } from '../ui/card';
 import { Button } from '../ui/button';
@@ -37,12 +41,13 @@ export function PTPretestReportsList({ onBack }: PTPretestReportsListProps) {
     // Data State
     const [reports, setReports] = useState<CompletedTransformer[]>([]);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
     const [groupByJob, setGroupByJob] = useState<Record<string, CompletedTransformer[]>>({});
 
     // UI State
-    const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
-    const [selectedTransformer, setSelectedTransformer] = useState<CompletedTransformer | null>(null);
-    const [searchQuery, setSearchQuery] = useState('');
+    const [selectedJobId, setSelectedJobId] = useRouteState<string | null>("job", null, {clear: ["unit"]});
+    const [selectedTransformer, setSelectedTransformer] = useRouteState<CompletedTransformer | null>("unit", null, {load: routeTransformer, id: value => value?.uniqueId || ""});
+    const [searchQuery, setSearchQuery] = useRouteState("report-search", "", {replace: true});
     const printRef = useRef<HTMLDivElement>(null);
     const handlePrint = useReactToPrint({
         contentRef: printRef,
@@ -54,6 +59,7 @@ export function PTPretestReportsList({ onBack }: PTPretestReportsListProps) {
 
     const fetchReports = async () => {
         setLoading(true);
+        setLoadError(false);
         try {
             const response = await axios.get(`/pt-pretests/reports`, {
                 withCredentials: true
@@ -74,11 +80,14 @@ export function PTPretestReportsList({ onBack }: PTPretestReportsListProps) {
             setGroupByJob(grouped);
 
         } catch (error) {
+            setLoadError(true);
             console.error("Error fetching PT reports:", error);
         } finally {
             setLoading(false);
         }
     };
+    if (loadError) return <LoadState error={loadError} onRetry={fetchReports} subject="test reports" />;
+
 
     // --- LEVEL 3: REPORT VIEW ---
     if (selectedTransformer) {
@@ -267,7 +276,7 @@ export function PTPretestReportsList({ onBack }: PTPretestReportsListProps) {
                                 return new Date(ptDateStr).getTime();
                             })
                             .filter(d => !isNaN(d) && d > 0);
-                        const lastTestDate = dates.length > 0 ? new Date(Math.max(...dates)).toLocaleDateString('en-GB') : 'N/A';
+                        const lastTestDate = dates.length > 0 ? formatDate(new Date(Math.max(...dates))) : 'N/A';
 
                         return (
                             <Card

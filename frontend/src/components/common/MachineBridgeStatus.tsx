@@ -1,3 +1,5 @@
+import { MACHINE_BRIDGE_ENABLED } from '@/utils/useMachineBridge';
+import { formatTime } from '@/utils/formatDate';
 import React from 'react';
 import { Radio, Unplug, CheckCircle2, Zap } from 'lucide-react';
 import { Switch } from '../ui/switch';
@@ -26,6 +28,7 @@ export function MachineBridgeStatus({
   lastReadingTime,
   compact = false,
 }: MachineBridgeStatusProps) {
+  if (!MACHINE_BRIDGE_ENABLED) return <span className="text-xs text-slate-500">Manual entry</span>;
   return (
     <TooltipProvider delayDuration={300}>
       <Tooltip>
@@ -81,7 +84,7 @@ export function MachineBridgeStatus({
               </p>
               {lastReadingTime && (
                 <p className="text-[10px] text-slate-400 pt-1 border-t border-slate-700">
-                  Last reading: {lastReadingTime.toLocaleTimeString()}
+                  Last reading: {formatTime(lastReadingTime)}
                 </p>
               )}
             </div>

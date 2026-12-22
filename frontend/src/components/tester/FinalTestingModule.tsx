@@ -1,3 +1,5 @@
+import { useRouteState } from '../../utils/useRouteState';
+import { routeOrder, routeTransformer } from '../../utils/routeData';
 import { useState } from 'react';
 import axios from '@/utils/axiosConfig';
 import { toast } from 'sonner';
@@ -46,10 +48,10 @@ interface FinalTestingModuleProps {
 }
 
 export function FinalTestingModule({ userName }: FinalTestingModuleProps) {
-  const [currentView, setCurrentView] = useState<ViewType>('orders');
-  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
-  const [selectedTransformer, setSelectedTransformer] = useState<FinalTransformer | null>(null);
-  const [selectedCore, setSelectedCore] = useState<CoreConfig | null>(null);
+  const [currentView, setCurrentView] = useRouteState<ViewType>("test-step", 'orders');
+  const [selectedOrder, setSelectedOrder] = useRouteState<Order | null>("order", null, {load: routeOrder, clear: ["unit", "test-step", "core-number", "core-type", "core-id", "core-class", "core"]});
+  const [selectedTransformer, setSelectedTransformer] = useRouteState<FinalTransformer | null>("unit", null, {load: routeTransformer, id: value => value?.uniqueId || "", clear: ["core", "core-number", "core-type", "core-id", "core-class"]});
+  const [selectedCore, setSelectedCore] = useRouteState<CoreConfig | null>("core", null);
   const [selectedPrimary, setSelectedPrimary] = useState<string>('');
   const [selectedSecondary, setSelectedSecondary] = useState<string>('');
 

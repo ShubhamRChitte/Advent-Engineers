@@ -421,17 +421,12 @@ export function SystemConfigurationsPage() {
                       desc={cat.desc}
                       config={data}
                       orderIdBlocks={idSettings.orderId?.patternBlocks}
-                      onChange={async (key, updatedConfig) => {
+                      onChange={(key, updatedConfig) => {
                         const newSettings = {
                           ...idSettings,
                           [key]: updatedConfig
                         };
                         setIdSettings(newSettings);
-                        try {
-                          await axios.put('/database-admin/id-settings', { updates: newSettings }, { withCredentials: true });
-                        } catch (err) {
-                          console.error("Failed to auto-save ID setting update", err);
-                        }
                       }}
                     />
                   );

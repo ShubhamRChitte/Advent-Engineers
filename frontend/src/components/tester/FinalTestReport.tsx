@@ -1,3 +1,7 @@
+import { formatDate } from '@/utils/formatDate';
+import { useSaveBeforeLeave } from '../../utils/useSaveBeforeLeave';
+import { ResponsiveReport } from '../common/ResponsiveReport';
+import { formatVoltage } from '@/utils/formatVoltage';
 import { useMachineBridge } from '@/utils/useMachineBridge';
 import { MachineBridgeStatus } from '../common/MachineBridgeStatus';
 import { useState, useEffect, useRef } from 'react';
@@ -51,8 +55,8 @@ export function FinalTestReport({
   });
 
   const testDate = transformer.testHistory?.final_test?.reportDate
-    ? new Date(transformer.testHistory.final_test.reportDate).toLocaleDateString('en-GB')
-    : new Date().toLocaleDateString('en-GB');
+    ? formatDate(new Date(transformer.testHistory.final_test.reportDate))
+    : formatDate(new Date());
 
   const generalRatio = (() => {
     const orderObj = (transformer as any).fullOrder || (transformer as any).orderId;
@@ -95,7 +99,7 @@ export function FinalTestReport({
     targetForm: 'FINAL_TESTING',
     context: { transformerId: [transformer.uniqueId, (transformer as any)._id].filter(Boolean) },
     onReadingReceived: reading => {
-      if (readOnly) return;
+      if (readOnly || saving) return;
       const fields = reading.mappedFields;
       for (const [field, setter] of Object.entries({ polarityResult: setPolarityResult, hvSecondaryWinding: setHvSecondaryWinding,
         hvPrimaryWinding: setHvPrimaryWinding, hvBetweenCore: setHvBetweenCore, ovitTest: setOvitTest })) {
@@ -192,6 +196,7 @@ export function FinalTestReport({
   const [isFailModalOpen, setIsFailModalOpen] = useState(false);
   const [failRemark, setFailRemark] = useState('');
 
+  const markSaved = useSaveBeforeLeave([polarityResult, meggarPrimaryToSecondary, meggarPrimaryToEarth, meggarSecondaryToEarth, meggarCoreToCore, hvSecondaryWinding, hvPrimaryWinding, hvBetweenCore, ovitTest], () => handleSave(true), !readOnly, saving);
   const handleSave = async (skipValidation = false, extraPayload: any = {}) => {
     setSaving(true);
     try {
@@ -221,6 +226,7 @@ export function FinalTestReport({
       });
 
       if (response.data.success) {
+        markSaved();
         toast.success("Final readings saved successfully!");
         if (onSaveSuccess) onSaveSuccess();
         setSaving(false);
@@ -267,7 +273,59 @@ export function FinalTestReport({
   const accuracyClass = (transformer.cores && transformer.cores.map((c: any) => c.accuracyClass).filter(Boolean).join('/')) || 'N/A';
 
   return (
-    <>
+    <ResponsiveReport editing={!readOnly}>
+<div className="test-report-toolbar no-print">
+              <Button variant="outline" size="sm" onClick={onBack} className="gap-2">
+                <ArrowLeft className="w-4 h-4" />
+                Back
+              </Button>
+              <div className="flex gap-2 items-center">
+                {!readOnly && (
+                  <Button
+                    onClick={() => handleSave()}
+                    disabled={saving}
+                    className="gap-2 bg-green-600 hover:bg-green-700 text-white font-semibold"
+                  >
+                    <Save className="w-4 h-4" />
+                    {saving ? 'Saving...' : 'Save'}
+                  </Button>
+                )}
+                {!readOnly && comprehensiveComplete && !coresComplete && (
+                  <div className="flex items-center text-amber-600 font-semibold gap-2 border border-amber-200 bg-amber-50 px-3 py-1.5 rounded-lg text-xs animate-pulse">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    Core Tests Pending
+                  </div>
+                )}
+                {!readOnly && hasFailures && (
+                  <Button variant="destructive" size="sm" onClick={handleMarkAsFailed} className="gap-2">
+                    <AlertTriangle className="w-4 h-4" /> Add to Failed Transformer
+                  </Button>
+                )}
+                {onNext && (
+                  <Button
+                    variant="default"
+                    size="sm"
+                    onClick={async () => {if (await handleSave(true)) onNext?.();}} disabled={saving}
+                    className="gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-sm transition-all duration-200 hover:scale-105"
+                  >
+                    Save & Next <ChevronRight className="w-4 h-4" />
+                  </Button>
+                )}
+                <Button variant="outline" size="sm" onClick={handlePrint} className="gap-2">
+                  <Printer className="w-4 h-4" />
+                  Print
+                </Button>
+              </div>
+            {comprehensiveComplete && coresComplete && (
+                <Button
+                  onClick={handleSaveAndApprove}
+                  className="bg-green-600 text-white hover:bg-green-700 gap-2 font-bold px-6 shadow-md transition-all hover:scale-105"
+                >
+                  <Save className="w-4 h-4" />
+                  APPROVE & FINISH UNIT
+                </Button>
+              )}</div>
+<>
       <div className="space-y-6">
         {!readOnly && <div className="no-print"><MachineBridgeStatus {...machineBridge} onToggleAutoFill={machineBridge.setAutoFillEnabled} /></div>}
 
@@ -315,49 +373,7 @@ export function FinalTestReport({
 
           <div className="print-container w-[210mm] min-w-[210mm] print:w-full print:min-w-0 print:max-w-full secondary-print-page">
             {/* Top Navigation / Controls */}
-            <div className="flex items-center justify-between no-print mb-4 w-full px-2">
-              <Button variant="outline" size="sm" onClick={onBack} className="gap-2">
-                <ArrowLeft className="w-4 h-4" />
-                Back
-              </Button>
-              <div className="flex gap-2 items-center">
-                {!readOnly && (
-                  <Button
-                    onClick={() => handleSave()}
-                    disabled={saving}
-                    className="gap-2 bg-green-600 hover:bg-green-700 text-white font-semibold"
-                  >
-                    <Save className="w-4 h-4" />
-                    {saving ? 'Saving...' : 'Save'}
-                  </Button>
-                )}
-                {!readOnly && comprehensiveComplete && !coresComplete && (
-                  <div className="flex items-center text-amber-600 font-semibold gap-2 border border-amber-200 bg-amber-50 px-3 py-1.5 rounded-lg text-xs animate-pulse">
-                    <AlertTriangle className="w-3.5 h-3.5" />
-                    Core Tests Pending
-                  </div>
-                )}
-                {!readOnly && hasFailures && (
-                  <Button variant="destructive" size="sm" onClick={handleMarkAsFailed} className="gap-2">
-                    <AlertTriangle className="w-4 h-4" /> Add to Failed Transformer
-                  </Button>
-                )}
-                {onNext && (
-                  <Button
-                    variant="default"
-                    size="sm"
-                    onClick={onNext}
-                    className="gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-sm transition-all duration-200 hover:scale-105"
-                  >
-                    Next <ChevronRight className="w-4 h-4" />
-                  </Button>
-                )}
-                <Button variant="outline" size="sm" onClick={handlePrint} className="gap-2">
-                  <Printer className="w-4 h-4" />
-                  Print
-                </Button>
-              </div>
-            </div>
+
 
             {/* A4 Report Wrapper */}
             <div ref={printRef} id="final-printable-report" className="report-wrapper secondary-report-wrapper">
@@ -386,7 +402,7 @@ export function FinalTestReport({
                 <ReportSectionTitle index={1} title="Testing Record of Current Transformer" />
                 <ReportSpecBox
                   items={[
-                    { label: 'Specification', value: `${transformer.voltageRating || '33'} KV` },
+                    { label: 'Specification', value: `${formatVoltage(transformer.voltageRating)}` },
                     { label: 'CT Ratio', value: generalRatio },
                     { label: 'Burden', value: `${transformer.burden || '30'} VA` },
                     { label: 'Class', value: accuracyClass },
@@ -715,23 +731,8 @@ export function FinalTestReport({
               </div>
             )}
             <div className="flex gap-4 justify-center items-center">
-              <Button
-                onClick={() => handleSave()}
-                disabled={saving}
-                className="bg-green-600 hover:bg-green-700 text-white px-10 py-2.5 font-semibold text-sm shadow-sm gap-2"
-              >
-                <Save className="w-4 h-4" />
-                {saving ? 'Saving...' : 'Save'}
-              </Button>
-              {comprehensiveComplete && coresComplete && (
-                <Button
-                  onClick={handleSaveAndApprove}
-                  className="bg-green-600 text-white hover:bg-green-700 gap-2 font-bold px-6 shadow-md transition-all hover:scale-105"
-                >
-                  <Save className="w-4 h-4" />
-                  APPROVE & FINISH UNIT
-                </Button>
-              )}
+
+
             </div>
           </div>
         )}
@@ -776,7 +777,7 @@ export function FinalTestReport({
         )}
 
       </div>
-    </>
+    </></ResponsiveReport>
   );
 }
 

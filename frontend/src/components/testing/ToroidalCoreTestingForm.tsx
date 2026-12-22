@@ -1,3 +1,4 @@
+import { formatDate, formatTime } from '@/utils/formatDate';
 import { useState, useEffect, useRef } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import { Card } from '../ui/card';
@@ -149,11 +150,11 @@ export function ToroidalCoreTestingForm({
   });
 
   const getCurrentDate = () => {
-    return new Date().toLocaleDateString('en-GB');
+    return formatDate(new Date());
   };
 
   const getCurrentTime = () => {
-    return new Date().toLocaleTimeString('en-GB');
+    return formatTime(new Date());
   };
 
   return (

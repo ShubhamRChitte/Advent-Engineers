@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { Card } from './ui/card';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -171,7 +172,7 @@ export function DispatchHistory() {
                 <div className="mt-4 pt-4 border-t border-gray-100 grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
                   <div className="flex items-center gap-2 text-gray-600">
                     <Calendar className="w-4 h-4" />
-                    <span>Dispatched: {new Date(dispatch.dispatchDate).toLocaleDateString()}</span>
+                    <span>Dispatched: {formatDate(new Date(dispatch.dispatchDate))}</span>
                   </div>
                   <div className="flex items-center gap-2 text-gray-600">
                     <Truck className="w-4 h-4" />
@@ -236,11 +237,11 @@ export function DispatchHistory() {
                       <div className="grid grid-cols-2 gap-4">
                         <div>
                           <p className="text-sm text-gray-500">Dispatch Date</p>
-                          <p className="mt-1">{new Date(dispatch.dispatchDate).toLocaleDateString()}</p>
+                          <p className="mt-1">{formatDate(new Date(dispatch.dispatchDate))}</p>
                         </div>
                         <div>
                           <p className="text-sm text-gray-500">Expected Delivery</p>
-                          <p className="mt-1">{new Date(dispatch.deliveryDate).toLocaleDateString()}</p>
+                          <p className="mt-1">{formatDate(new Date(dispatch.deliveryDate))}</p>
                         </div>
                         <div>
                           <p className="text-sm text-gray-500">Driver Name</p>
@@ -268,7 +269,7 @@ export function DispatchHistory() {
                             }`} />
                             <div className="flex-1">
                               <p className={step.completed ? '' : 'text-gray-400'}>{step.status}</p>
-                              <p className="text-sm text-gray-500">{new Date(step.date).toLocaleDateString()}</p>
+                              <p className="text-sm text-gray-500">{formatDate(new Date(step.date))}</p>
                             </div>
                           </div>
                         ))}

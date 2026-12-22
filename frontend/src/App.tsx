@@ -1,3 +1,5 @@
+import { FormAccessibility } from './components/common/FormAccessibility';
+import { canLeave, resetRoute } from './utils/useRouteState';
 import { useState, useEffect } from 'react';
 import { LoginPage } from './components/LoginPage';
 import { AdminLayout } from './components/admin/AdminLayout';
@@ -63,24 +65,29 @@ export default function App() {
         localStorage.removeItem(key);
       }
     });
+    const linkedRole = new URL(location.href).searchParams.get('role');
+    if (linkedRole && linkedRole !== userData.role) resetRoute(userData.role);
     localStorage.setItem('user', JSON.stringify(userData));
     setUser(userData);
   };
 
   const handleLogout = async () => {
+    if (!await canLeave()) return;
     try {
       await axios.post('/auth/logout');
       localStorage.removeItem('user');
       localStorage.removeItem('token');
       sessionStorage.clear();
+      resetRoute();
       setUser(null);
     } catch {
       toast.error('Logout failed. Please try again.');
     }
   };
 
-  const handleSwitchRole = (newRole: User['role']) => {
-    if (!user) return;
+  const handleSwitchRole = async (newRole: User['role']) => {
+    if (!user || !await canLeave()) return;
+    resetRoute(newRole);
     localStorage.setItem(`${newRole}_activeView`, 'home');
     const updatedUser = { ...user, role: newRole };
     localStorage.setItem('user', JSON.stringify(updatedUser));
@@ -132,7 +139,7 @@ export default function App() {
   if (user.role === 'admin') {
     return (
       <>
-        <AdminLayout user={user} onLogout={handleLogout} />
+        <FormAccessibility /><AdminLayout user={user} onLogout={handleLogout} />
         <Toaster richColors toastOptions={{ style: { fontSize: '14px' } }} position="bottom-right" />
       </>
     );
@@ -141,7 +148,7 @@ export default function App() {
   if (user.role === 'entry-operator') {
     return (
       <>
-        <EntryOperatorLayout user={user} onLogout={handleLogout} />
+        <FormAccessibility /><EntryOperatorLayout user={user} onLogout={handleLogout} />
         <Toaster richColors toastOptions={{ style: { fontSize: '14px' } }} position="bottom-right" />
       </>
     );
@@ -150,7 +157,7 @@ export default function App() {
   if (['core-tester', 'secondary-tester', 'after-primary-tester', 'final-tester', 'pt-tester', 'pt-pretester'].includes(user.role)) {
     return (
       <>
-        <TesterLayout user={user} onLogout={handleLogout} onSwitchRole={handleSwitchRole} />
+        <FormAccessibility /><TesterLayout user={user} onLogout={handleLogout} onSwitchRole={handleSwitchRole} />
         <Toaster richColors toastOptions={{ style: { fontSize: '14px' } }} position="bottom-right" />
       </>
     );

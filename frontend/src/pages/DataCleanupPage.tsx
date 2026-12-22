@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import React, { useState, useEffect } from 'react';
 import axios from '../utils/axiosConfig';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -252,7 +253,7 @@ export function DataCleanupPage() {
                             </td>
                             <td className="px-6 py-4 text-gray-500 whitespace-nowrap">
                               <span className="inline-block px-2.5 py-1 bg-gray-100 text-gray-700 rounded-md font-medium text-xs mb-1.5">{record.sub}</span>
-                              <div className="text-xs text-gray-400">{new Date(record.createdAt).toLocaleDateString()}</div>
+                              <div className="text-xs text-gray-400">{formatDate(new Date(record.createdAt))}</div>
                             </td>
                             {activeCollection === 'pre-test-batches' && (
                               <td className="px-6 py-4 text-gray-700 whitespace-nowrap">

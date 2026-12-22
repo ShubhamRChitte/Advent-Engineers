@@ -1,3 +1,5 @@
+import { WorkflowBreadcrumbs } from '../common/WorkflowBreadcrumbs';
+import { useRouteState } from '../../utils/useRouteState';
 import { useState } from 'react';
 import { User } from '../../App';
 import axios from '../../utils/axiosConfig';
@@ -31,10 +33,7 @@ interface AdminLayoutProps {
 export function AdminLayout({ user, onLogout }: AdminLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [activeView, _setActiveView] = useState(() => {
-    if (sessionStorage.getItem('admin_selectedOrderId')) {
-      return 'view-orders';
-    }
+  const [activeView, _setActiveView] = useRouteState("view", () => {
     return localStorage.getItem(`${user.role}_activeView`) || 'dashboard';
   });
 
@@ -248,6 +247,7 @@ export function AdminLayout({ user, onLogout }: AdminLayoutProps) {
           onAddOrderClick={() => setActiveView('add-order')}
         />
         <main className="app-main-content flex-1 min-w-0 overflow-y-auto bg-slate-50">
+          <WorkflowBreadcrumbs />
           {renderView()}
         </main>
       </div>

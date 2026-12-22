@@ -1,3 +1,4 @@
+import { formatVoltage } from '@/utils/formatVoltage';
 import { useRef } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import { Button } from '../ui/button';
@@ -215,7 +216,7 @@ export function FinalQAReport({ transformer, testerName, mode = 'standalone' }: 
             <ReportSectionTitle title="TESTING RECORD OF CURRENT TRANSFORMER" />
             <ReportSpecBox
               items={[
-                { label: 'Specification', value: `${transformer.voltageRating || '33'} KV` },
+                { label: 'Specification', value: `${formatVoltage(transformer.voltageRating)}` },
                 { label: 'CT Ratio', value: generalRatio },
                 { label: 'Burden', value: displayBurden },
                 { label: 'STC', value: displaySTC }

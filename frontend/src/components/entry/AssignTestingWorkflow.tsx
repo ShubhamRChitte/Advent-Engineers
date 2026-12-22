@@ -1,3 +1,4 @@
+import { LoadState } from '../common/LoadState';
 import { useState, useEffect } from 'react';
 import axios from '@/utils/axiosConfig';
 import { Card } from '../ui/card';
@@ -43,17 +44,20 @@ interface TestAssignment {
 interface AssignTestingWorkflowProps {
   orderData: any;
   onComplete: (assignments: TestAssignment[]) => void;
+  initialAssignments?: TestAssignment[];
+  onDraftChange?: (assignments: TestAssignment[]) => void;
   onBack: () => void;
 }
 
-export function AssignTestingWorkflow({ orderData, onComplete, onBack }: AssignTestingWorkflowProps) {
+export function AssignTestingWorkflow({ orderData, onComplete, onBack, initialAssignments = [], onDraftChange }: AssignTestingWorkflowProps) {
   const [currentTestIndex, setCurrentTestIndex] = useState(0);
-  const [testAssignments, setTestAssignments] = useState<TestAssignment[]>([]);
+  const [testAssignments, setTestAssignments] = useState<TestAssignment[]>(initialAssignments.filter(a => (orderData?.transformerType === 'PT' ? ['PT Pretest', 'PT Test'] : ['Core Test', 'After Secondary Test', 'After Primary Test', 'Final Test']).includes(a.testType)));
   const [selectedWorkers, setSelectedWorkers] = useState<Worker[]>([]);
   const [workerCounts, setWorkerCounts] = useState<{ [workerId: string]: string }>({});
   const [distributionMode, setDistributionMode] = useState<'manual' | 'auto'>('manual');
   const [allWorkers, setAllWorkers] = useState<Worker[]>([]);
   const [loadingTesters, setLoadingTesters] = useState(true);
+  const [loadError, setLoadError] = useState(false), [loadAttempt, setLoadAttempt] = useState(0);
 
   // Handle both flat structure (Entry Operator) and nested structure (Admin)
   const quantity = orderData.quantity
@@ -62,6 +66,7 @@ export function AssignTestingWorkflow({ orderData, onComplete, onBack }: AssignT
 
   useEffect(() => {
     const fetchTesters = async () => {
+      setLoadingTesters(true); setLoadError(false);
       try {
         const response = await axios.get('/auth/testers');
         if (response.data.success) {
@@ -102,13 +107,14 @@ export function AssignTestingWorkflow({ orderData, onComplete, onBack }: AssignT
           setAllWorkers(mappedWorkers);
         }
       } catch (error) {
+        setLoadError(true);
         console.error("Error fetching testers:", error);
       } finally {
         setLoadingTesters(false);
       }
     };
     fetchTesters();
-  }, []);
+  }, [loadAttempt]);
 
   const testTypes = orderData?.transformerType === 'PT'
     ? [
@@ -139,6 +145,12 @@ export function AssignTestingWorkflow({ orderData, onComplete, onBack }: AssignT
       'final-test': 'final'
     };
     const targetStage = stageEnumMap[currentTest.id];
+    const saved = testAssignments.find(a => a.testType === currentTest.name);
+    if (saved) {
+      setSelectedWorkers(saved.workers.map(a => a.worker));
+      setWorkerCounts(Object.fromEntries(saved.workers.map(a => [a.worker.id, String(a.transformerCount)])));
+      return;
+    }
 
     const stageAssigns = orderData?.assignments?.filter((a: any) => a.stage === targetStage) || [];
 
@@ -251,19 +263,14 @@ export function AssignTestingWorkflow({ orderData, onComplete, onBack }: AssignT
     return Object.values(workerCounts).reduce((sum, count) => sum + (parseInt(count) || 0), 0);
   };
 
+  const getDraftAssignments = (): TestAssignment[] => [
+    ...testAssignments.filter(a => a.testType !== currentTest.name),
+    { testType: currentTest.name, workers: selectedWorkers.map(worker => ({ worker, transformerCount: parseInt(workerCounts[worker.id] || '0') || 0 })) }
+  ];
+
   const handleNextTest = () => {
-    // Save current test assignment
-    const assignments: WorkerAssignment[] = selectedWorkers.map(worker => ({
-      worker,
-      transformerCount: parseInt(workerCounts[worker.id] || '0') || 0,
-    }));
-
-    const newAssignment: TestAssignment = {
-      testType: currentTest.name,
-      workers: assignments,
-    };
-
-    const updatedAssignments = [...testAssignments, newAssignment];
+    const updatedAssignments = getDraftAssignments();
+    onDraftChange?.(updatedAssignments);
     setTestAssignments(updatedAssignments);
 
     if (currentTestIndex < testTypes.length - 1) {
@@ -282,11 +289,12 @@ export function AssignTestingWorkflow({ orderData, onComplete, onBack }: AssignT
     return selectedWorkers.length > 0 && getTotalAssigned() === quantity;
   };
 
+  if (loadError) return <LoadState error onRetry={() => setLoadAttempt(value => value + 1)} subject="available testers" />;
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex items-center gap-4">
-        <Button variant="outline" size="sm" onClick={onBack} className="gap-2">
+        <Button variant="outline" size="sm" onClick={() => { onDraftChange?.(getDraftAssignments()); onBack(); }} className="gap-2">
           <ArrowLeft className="w-4 h-4" />
           Back to Order Form
         </Button>

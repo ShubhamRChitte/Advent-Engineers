@@ -1,3 +1,5 @@
+import { formatDateTime } from '@/utils/formatDate';
+import { openQueue } from '../../utils/useRouteState';
 import { Card } from '../ui/card';
 import { ClipboardCheck, Activity, Clock, CheckCircle2, ArrowRight, Zap, Inbox } from 'lucide-react';
 import { Skeleton } from '../ui/skeleton';
@@ -46,7 +48,7 @@ export function PTTesterDashboard({ setActiveView, stats, recentActivity, loadin
               </span>
               <p className="text-[11px] text-gray-400 mt-1.5 flex items-center gap-1 font-medium">
                 <Clock className="w-3 h-3" />
-                {new Date(act.time).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                {formatDateTime(new Date(act.time))}
               </p>
             </div>
           </div>
@@ -65,7 +67,7 @@ export function PTTesterDashboard({ setActiveView, stats, recentActivity, loadin
             </div>
             <div>
                 <h2 className="text-2xl font-bold text-gray-800">Final PT Testing Dashboard</h2>
-                <p className="text-gray-500 text-sm mt-1">Manage and verify Final PT testing for assigned transformers.</p>
+                <p className="text-gray-500 text-sm mt-1">Manage and verify Final PT testing for assigned transformers. Counts show your assigned units; completions use the current IST month. Queues include all-time history.</p>
             </div>
         </div>
       </div>
@@ -89,14 +91,14 @@ export function PTTesterDashboard({ setActiveView, stats, recentActivity, loadin
         </Card>
 
         {/* Stat Card 1 */}
-        <Card className="p-4 bg-white border border-gray-200 shadow-sm">
+        <Card className="p-4 bg-white border border-gray-200 shadow-sm" onClick={() => openQueue("testing", {"queue-tab": "active"})}>
           <div className="flex justify-between items-start mb-3">
             <div className="w-8 h-8 bg-blue-50 rounded-lg flex items-center justify-center">
               <Activity className="w-4 h-4 text-blue-600" />
             </div>
             <span className="bg-blue-50 text-blue-700 text-[9px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">Active</span>
           </div>
-          <h3 className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Units Pending</h3>
+          <h3 className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Active Units</h3>
           <div className="flex items-end gap-3">
             {loading ? <Skeleton className="h-8 w-16" /> : <p className="text-2xl font-bold text-gray-900 tracking-tight">{stats.activeTests}</p>}
           </div>
@@ -107,14 +109,14 @@ export function PTTesterDashboard({ setActiveView, stats, recentActivity, loadin
         </Card>
 
         {/* Stat Card 2 */}
-        <Card className="p-4 bg-white border border-gray-200 shadow-sm">
+        <Card className="p-4 bg-white border border-gray-200 shadow-sm" onClick={() => openQueue("testing", {"queue-tab": "completed"})}>
           <div className="flex justify-between items-start mb-3">
             <div className="w-8 h-8 bg-green-50 rounded-lg flex items-center justify-center">
               <CheckCircle2 className="w-4 h-4 text-green-600" />
             </div>
             <span className="bg-green-50 text-green-700 text-[9px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">Done</span>
           </div>
-          <h3 className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Units Completed</h3>
+          <h3 className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Units Completed (Month)</h3>
           <div className="flex items-end gap-3">
             {loading ? <Skeleton className="h-8 w-16" /> : <p className="text-2xl font-bold text-gray-900 tracking-tight">{stats.completedTests}</p>}
           </div>

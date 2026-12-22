@@ -1,3 +1,6 @@
+import { LoadState } from '../common/LoadState';
+import { useRouteState } from '../../utils/useRouteState';
+import { formatDate } from '@/utils/formatDate';
 import { useEffect, useState } from 'react';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
@@ -50,17 +53,20 @@ interface CoreTestingOrdersProps {
   onStartTesting: (order: CoreTestingOrder, coreType: 'Metering' | 'PS' | 'Protection', isReadOnly?: boolean) => void;
   user?: any;
   type?: 'active' | 'history';
+  onCreateStock?: ((coreType: 'Metering' | 'PS' | 'Protection', count: number) => void) | undefined;
 }
 
-export function CoreTestingOrders({ onStartTesting, user: _user, type = 'active' }: CoreTestingOrdersProps) {
+export function CoreTestingOrders({ onStartTesting, user: _user, type = 'active', onCreateStock }: CoreTestingOrdersProps) {
 
 
 
 
   const [orders, setOrders] = useState<CoreTestingOrder[]>([]);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [loading, setLoading] = useState(true), [loadError, setLoadError] = useState(false);
+  const [searchQuery, setSearchQuery] = useRouteState("queue-search", "", {replace:true});
 
   const fetchOrders = () => {
+    setLoading(true); setLoadError(false);
     axios
       .get(`/assigneed_orders`, {
         params: { type },
@@ -70,13 +76,14 @@ export function CoreTestingOrders({ onStartTesting, user: _user, type = 'active'
         setOrders(res.data);
       })
       .catch((err) => {
+        setLoadError(true);
         console.error("API ERROR:", err);
-      });
+      }).finally(() => setLoading(false));
   };
 
   useEffect(() => {
     fetchOrders();
-  }, []);
+  }, [type]);
 
 
 
@@ -151,6 +158,7 @@ export function CoreTestingOrders({ onStartTesting, user: _user, type = 'active'
     return true;
   });
 
+  if (loading || loadError) return <LoadState loading={loading} error={loadError} onRetry={fetchOrders} subject="core orders" />;
   return (
     <div className="space-y-4">
       {/* Header */}
@@ -206,7 +214,7 @@ export function CoreTestingOrders({ onStartTesting, user: _user, type = 'active'
                     <p className="text-xs text-gray-500 font-medium">Order Date</p>
                     <div className="flex items-center gap-1 mt-0.5 font-bold text-gray-900">
                       <Clock className="w-3 h-3 text-gray-400" />
-                      <span>{new Date(order['createdAt'] || order.assignedDate || order.deadline).toLocaleDateString()}</span>
+                      <span>{formatDate(new Date(order['createdAt'] || order.assignedDate || order.deadline))}</span>
                     </div>
                   </div>
                 </div>
@@ -225,6 +233,7 @@ export function CoreTestingOrders({ onStartTesting, user: _user, type = 'active'
                   <CoreTypeSelection
                     order={order}
                     inline={true}
+                    onCreateStock={onCreateStock}
                     onSelectCoreType={(coreType, isReadOnly) => onStartTesting(order, coreType, isReadOnly)}
                     onBack={fetchOrders}
                   />

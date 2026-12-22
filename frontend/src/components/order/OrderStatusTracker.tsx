@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { CheckCircle, Circle, Clock, Package, Zap, Shield, Award, Truck } from 'lucide-react';
 import { Badge } from '../ui/badge';
 
@@ -221,7 +222,7 @@ export function OrderStatusTracker({
           <div className="text-right">
             <p className="text-xs text-gray-500">Order Date</p>
             <Badge className="bg-blue-600 text-white mt-1">
-              {isNaN(Date.parse(orderDate)) ? orderDate : new Date(orderDate).toLocaleDateString()}
+              {isNaN(Date.parse(orderDate)) ? orderDate : formatDate(new Date(orderDate))}
             </Badge>
           </div>
         </div>

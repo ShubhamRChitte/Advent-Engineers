@@ -1,3 +1,4 @@
+import { formatDate, formatTime } from '@/utils/formatDate';
 import { useEffect, useState, useRef } from 'react';
 import axios from '@/utils/axiosConfig';
 import { useReactToPrint } from 'react-to-print';
@@ -229,7 +230,7 @@ export function AdminReportViewPage() {
             if (!isoStr) return "-";
             const date = new Date(isoStr);
             // We use 'en-GB' for DD/MM/YYYY format and 24h time
-            return date.toLocaleDateString('en-GB') + ' ' + date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+            return formatDate(date) + ' ' + formatTime(date);
         };
 
         const voltage = transformer.orderId?.nominalSystemVoltage || order?.nominalSystemVoltage || "";
@@ -262,7 +263,7 @@ export function AdminReportViewPage() {
                             </div>
                             <div className="flex justify-end gap-3 text-sm">
                                 <span className="font-bold text-gray-500 uppercase">Report Date:</span>
-                                <span className="font-semibold">{new Date(heatingRecord.reportDate || transformer.updatedAt).toLocaleDateString('en-GB')}</span>
+                                <span className="font-semibold">{formatDate(new Date(heatingRecord.reportDate || transformer.updatedAt))}</span>
                             </div>
                         </div>
                     </div>

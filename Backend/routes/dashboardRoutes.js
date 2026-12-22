@@ -1,3 +1,4 @@
+const { reportingMonthStart } = require('../utils/reportingDates');
 const express = require('express');
 const router = express.Router();
 const mongoose = require('mongoose');
@@ -14,14 +15,14 @@ router.get('/entry-stats', async (req, res) => {
         const [totalOrders, vendorCount, activeOrders, pendingAssignment, orders] = await Promise.all([
             OrderModel.countDocuments(),
             CoreVendorModel.countDocuments(),
-            OrderModel.countDocuments({ status: { $nin: ['Completed', 'COMPLETED'] } }),
+            OrderModel.countDocuments({ status: { $nin: ['Completed', 'COMPLETED', 'PT Testing Completed', 'Final Testing Completed'] } }),
             OrderModel.countDocuments({ 'assignments.0': { $exists: false } }),
             OrderModel.find().sort({ createdAt: -1 }).limit(5).lean()
         ]);
         res.json({ success: true, stats: { totalOrders, vendorCount, activeOrders, pendingAssignment },
             recentOrders: orders.map(order => ({ jobId: order.jobId, client: order.clientName,
                 voltage: order.voltageRating, cores: order.coreDetails?.length || 0,
-                status: order.assignments?.length ? 'Assigned' : 'Pending Assignment' })) });
+                status: ['Completed', 'COMPLETED', 'PT Testing Completed', 'Final Testing Completed'].includes(order.status) ? 'Completed' : order.status || 'Pending Assignment' })) });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -62,9 +63,7 @@ router.get('/tester-stats', async (req, res) => {
 
 
         // 2. Completed Tests (Month): Count tests completed by this user this month
-        const startOfMonth = new Date();
-        startOfMonth.setDate(1);
-        startOfMonth.setHours(0, 0, 0, 0);
+        const startOfMonth = reportingMonthStart();
 
         const completedQuery = {
             [`testHistory.${dbHistoryKey}.status`]: 'Completed',
@@ -128,7 +127,7 @@ router.get('/stats', async (req, res) => {
 
         // 1. Basic Counts
         const totalEmployees = await UserModel.countDocuments({ activeStatus: true });
-        const activeOrders = await OrderModel.countDocuments({ status: { $nin: ['Completed', 'COMPLETED'] } });
+        const activeOrders = await OrderModel.countDocuments({ status: { $nin: ['Completed', 'COMPLETED', 'PT Testing Completed', 'Final Testing Completed'] } });
         
         // Tests Completed: Count of transformers where currentStage is 'shipped' (assuming shipped means all done)
         const testsCompleted = await TransformerModel.countDocuments({ currentStage: 'shipped' });
@@ -138,9 +137,7 @@ router.get('/stats', async (req, res) => {
         const pendingTests = totalTransformers - testsCompleted;
 
         // Calculate "this month" changes
-        const startOfMonth = new Date();
-        startOfMonth.setDate(1);
-        startOfMonth.setHours(0, 0, 0, 0);
+        const startOfMonth = reportingMonthStart();
 
         const newEmployeesThisMonth = await UserModel.countDocuments({ activeStatus: true, createdAt: { $gte: startOfMonth } });
         const newOrdersThisMonth = await OrderModel.countDocuments({ createdAt: { $gte: startOfMonth } });

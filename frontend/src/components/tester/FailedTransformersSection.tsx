@@ -1,3 +1,7 @@
+import { formatDate } from '@/utils/formatDate';
+import { formatVoltage } from '@/utils/formatVoltage';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem } from '../ui/dropdown-menu';
+import { useColumnVisibility } from '../../utils/useColumnVisibility';
 import { useState, useEffect } from 'react';
 import axios from '@/utils/axiosConfig';
 import { Card } from '../ui/card';
@@ -69,6 +73,7 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
   const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [coreTypeFilter, setCoreTypeFilter] = useState('ALL');
+  const [stageFilter, setStageFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('FAILED');
   const [retestingTransformer, setRetestingTransformer] = useState<any | null>(null);
 
@@ -96,14 +101,14 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
   } | null>(null);
 
   // Column Visibility State
-  const [visibleColumns, setVisibleColumns] = useState({
+  const [visibleColumns, setVisibleColumns] = useColumnVisibility('failed-transformer-columns', {
     dateFailed: true, // Non-unselectable
     serialNo: true,   // Non-unselectable
     jobNumber: false,
     clientName: false,
     coreType: true,   // Default selected
     failedIn: true,   // Default selected
-    failureReason: false,
+    failureReason: true,
     status: true,     // Default selected
     actions: true     // Non-unselectable
   });
@@ -761,7 +766,7 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
 
       const res = await axios.get(
 
-        `/failed-transformers?stage=PRIMARY_TESTING,FINAL_TESTING`,
+        user?.role === "admin" ? "/failed-transformers" : "/failed-transformers?stage=PRIMARY_TESTING,FINAL_TESTING",
 
         { withCredentials: true }
       );
@@ -812,6 +817,7 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
       //   2. Clearing primary_test + final_test history
       //   3. Preserving secondary_test (retest) values
 
+      await axios.put("/failed-transformers/" + item._id + "/status", { status: "TREATED", treatedBy: user?.name });
       toast.success(`Transformer ${transformerObj?.uniqueId} approved! Moving to Primary Testing with fresh data.`);
       fetchFailedTransformers();
     } catch (err) {
@@ -973,6 +979,7 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
       client.includes(searchLow) ||
       reason.includes(searchLow);
 
+    if (stageFilter !== "ALL" && item.stage !== stageFilter) return false;
     const matchesCoreType =
       coreTypeFilter === 'ALL' ||
       String(item.coreType || '').toUpperCase() === coreTypeFilter;
@@ -1182,7 +1189,7 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
             </div>
             <div>
               <p className="text-sm text-gray-500">Nominal System Voltage</p>
-              <p className="font-medium mt-1">{(orderObj?.voltageRating || orderObj?.nominalSystemVoltage) ? `${orderObj.voltageRating || orderObj.nominalSystemVoltage}kV` : 'N/A'}</p>
+              <p className="font-medium mt-1">{(orderObj?.voltageRating || orderObj?.nominalSystemVoltage) ? `${formatVoltage(orderObj.voltageRating || orderObj.nominalSystemVoltage)}` : 'N/A'}</p>
             </div>
           </div>
         </Card>
@@ -1421,7 +1428,7 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
                         <Button
                           onClick={() => handleStartRetest(core.coreNumber, currentEnteredId)}
                           disabled={!currentEnteredId.trim()}
-                          className="bg-red-600 hover:bg-red-700 text-white font-semibold flex-1 w-full"
+                          className="bg-[#003a70] hover:bg-[#002a50] text-white font-semibold flex-1 w-full"
                         >
                           {(() => {
                             const isTested = results.some((r: any) => r.internalCoreNo === currentEnteredId || r.coreId === currentEnteredId);
@@ -1469,6 +1476,7 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
 
                     // 1. Update Failed Transformer record status to TREATED and move transformer to primary stage
 
+                    await axios.put("/failed-transformers/" + retestingTransformer._id + "/status", { status: "TREATED", treatedBy: user?.name });
                     toast.success("Transformer Approved successfully! Moving to Primary Testing.");
                     setRetestingTransformer(null);
                     fetchFailedTransformers();
@@ -1643,6 +1651,13 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
               </select>
             </div>
 
+            {user.role === 'admin' && <div>
+              <label htmlFor="failure-stage" className="text-xs font-semibold text-gray-400 block mb-1 uppercase">Failure stage</label>
+              <select id="failure-stage" value={stageFilter} onChange={e => setStageFilter(e.target.value)} className="bg-white border border-gray-300 rounded px-3 py-1.5 text-sm">
+                <option value="ALL">All stages</option>
+                {Array.from(new Set(failedList.map(item => String(item.stage || '')))).filter(Boolean).map(stage => <option key={stage} value={stage}>{stage.replace(/_/g, ' ')}</option>)}
+              </select>
+            </div>}
             <div>
               <label className="text-xs font-semibold text-gray-400 block mb-1 uppercase">Status</label>
               <select
@@ -1700,41 +1715,12 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
               <thead className="bg-white">
                 <tr className="bg-white">
                   <th colSpan={10} className="px-4 py-3 font-normal text-left bg-white border-b border-gray-100">
-                    <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar">
-                      <span className="text-sm font-semibold text-gray-500 mr-2 whitespace-nowrap">Visible Columns:</span>
-                      
-                      <div className="px-3 py-1.5 rounded-full text-xs font-medium bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed select-none whitespace-nowrap">
-                        Date Failed
-                      </div>
-                      <div className="px-3 py-1.5 rounded-full text-xs font-medium bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed select-none whitespace-nowrap">
-                        Serial No
-                      </div>
-
-                      {[
-                        { id: 'jobNumber', label: 'Job Number' },
-                        { id: 'clientName', label: 'Client Name' },
-                        { id: 'coreType', label: 'Core Type' },
-                        { id: 'failedIn', label: 'Failed In' },
-                        { id: 'failureReason', label: 'Failure Reason' },
-                        { id: 'status', label: 'Status' }
-                      ].map((col) => (
-                        <button
-                          key={col.id}
-                          onClick={() => toggleColumn(col.id as keyof typeof visibleColumns)}
-                          className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors whitespace-nowrap ${
-                            visibleColumns[col.id as keyof typeof visibleColumns]
-                              ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
-                              : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
-                          }`}
-                        >
-                          {col.label}
-                        </button>
-                      ))}
-
-                      <div className="px-3 py-1.5 rounded-full text-xs font-medium bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed select-none whitespace-nowrap">
-                        Actions
-                      </div>
-                    </div>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild><Button variant="outline" size="sm">Columns</Button></DropdownMenuTrigger>
+                      <DropdownMenuContent align="start">
+                        {Object.entries({jobNumber: 'Job Number', clientName: 'Client Name', coreType: 'Core Type', failedIn: 'Failed In', failureReason: 'Failure Reason', status: 'Status'}).map(([id, label]) => <DropdownMenuCheckboxItem key={id} checked={visibleColumns[id as keyof typeof visibleColumns]} onSelect={event => event.preventDefault()} onCheckedChange={() => toggleColumn(id as keyof typeof visibleColumns)}>{label}</DropdownMenuCheckboxItem>)}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </th>
                 </tr>
                 <tr className="bg-gray-50">
@@ -1753,7 +1739,7 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
                 {filteredList.map((item) => {
                   const dateToUse = item.date || item.updatedAt || item.createdAt;
                   const dateStr = dateToUse
-                    ? new Date(dateToUse).toLocaleDateString('en-GB')
+                    ? formatDate(new Date(dateToUse))
                     : '-';
 
                   const tStage = item.transformerId?.currentStage;
@@ -1790,7 +1776,7 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
                                 ? 'bg-purple-50 text-purple-700 border-purple-100'
                                 : 'bg-indigo-50 text-indigo-700 border-indigo-100'
                           }`}>
-                            {item.stage === 'PRIMARY_TESTING' ? 'After Primary' : item.stage === 'FINAL_TESTING' ? 'Final Testing' : 'Secondary'}
+                            {item.stage === 'PRIMARY_TESTING' ? 'After Primary' : String(item.stage || 'Unknown').replace(/_/g, ' ')}
                           </span>
                         </td>
                       )}
@@ -1885,7 +1871,7 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
                               {isAllCompleted && hasFailures && (
                                 <Button
                                   onClick={() => handleRequestStrictApprovalDirect(item)}
-                                  className="bg-red-600 hover:bg-red-700 text-white text-xs h-8 px-3 flex items-center justify-center gap-1.5 rounded-md shadow-sm transition-all font-semibold"
+                                  className="bg-[#003a70] hover:bg-[#002a50] text-white text-xs h-8 px-3 flex items-center justify-center gap-1.5 rounded-md shadow-sm transition-all font-semibold"
                                   size="sm"
                                 >
                                   <CheckCircle2 className="w-3.5 h-3.5" />

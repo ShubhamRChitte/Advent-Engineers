@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { useState, useEffect } from 'react';
 import axios from '@/utils/axiosConfig';
 import { Card } from '../ui/card';
@@ -273,7 +274,7 @@ export function PTFailedTransformersSection({ stage, user }: PTFailedTransformer
                     <td className="px-4 py-3 text-gray-500">
                       <div className="flex items-center gap-1">
                         <Calendar className="w-3 h-3" />
-                        {item.date ? new Date(item.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'N/A'}
+                        {item.date ? formatDate(new Date(item.date)) : 'N/A'}
                       </div>
                     </td>
                     <td className="px-4 py-3">{getStatusBadge(item.status)}</td>

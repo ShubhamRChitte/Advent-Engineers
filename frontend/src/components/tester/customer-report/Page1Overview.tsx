@@ -75,10 +75,11 @@ export function Page1Overview(props: Page1Props) {
         <Button 
           variant={isEditing ? "default" : "outline"} 
           size="sm" 
+          title="Edits apply to this preview and printed copy only."
           onClick={() => setIsEditing(!isEditing)}
           className="gap-2 shadow-md"
         >
-          {isEditing ? <><Save className="w-4 h-4" /> Save Changes</> : <><Edit2 className="w-4 h-4" /> Edit Table</>}
+          {isEditing ? <><Save className="w-4 h-4" /> Apply to preview</> : <><Edit2 className="w-4 h-4" /> Edit preview</>}
         </Button>
       </div>
 

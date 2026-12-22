@@ -1,3 +1,6 @@
+import { formatDate } from '@/utils/formatDate';
+import { useSaveBeforeLeave } from '../../utils/useSaveBeforeLeave';
+import { ResponsiveReport } from '../common/ResponsiveReport';
 import { useMachineBridge } from '@/utils/useMachineBridge';
 import { applyPTReading } from '@/utils/machineReadings';
 import { MachineBridgeStatus } from '../common/MachineBridgeStatus';
@@ -335,7 +338,7 @@ export function PTTestingReport({ order, transformer, onBack, user, noTimer = fa
                         accuracyTest: defaultAccuracy,
                         testedBy: user?.name || user?.fullName || 'Testing Engineer',
                         signature: '',
-                        date: new Date().toLocaleDateString('en-GB')
+                        date: formatDate(new Date())
                     };
                 }
             }
@@ -400,7 +403,7 @@ export function PTTestingReport({ order, transformer, onBack, user, noTimer = fa
     targetForm: 'PT_TESTING',
     context: { transformerId: [activeTabId || '', transformersData.find(item => item._id === activeTabId)?.uniqueId].filter(Boolean) },
     onReadingReceived: reading => {
-      if (isReadOnly || !activeTabId) return;
+      if (isReadOnly || loading || saving || !activeTabId) return;
       setReportsData(previous => {
         const updated = applyPTReading(previous[activeTabId], reading, false);
         return updated === previous[activeTabId] ? previous : { ...previous, [activeTabId]: updated };
@@ -408,6 +411,7 @@ export function PTTestingReport({ order, transformer, onBack, user, noTimer = fa
     },
   });
 
+  const markSaved = useSaveBeforeLeave(reportsData, undefined, !isReadOnly && !loading && !limitsLoading, saving);
   const handleSubmit = async () => {
     setSaving(true);
     try {
@@ -487,6 +491,7 @@ export function PTTestingReport({ order, transformer, onBack, user, noTimer = fa
         ));
 
         if (responses.every(r => r.data.success)) {
+            markSaved();
             toast.success(`Successfully submitted ${payloads.length} PT test reports.`);
             if (!noTimer) endTimer(); // Record timer end for delay tracking
             setIsReadOnly(true);
@@ -685,7 +690,7 @@ export function PTTestingReport({ order, transformer, onBack, user, noTimer = fa
 
   if (invalidConfig) {
     return (
-        <Card className="p-8 text-center bg-red-50 border-red-200">
+        <ResponsiveReport editing={!isReadOnly}><Card className="p-8 text-center bg-red-50 border-red-200">
             <AlertCircle className="w-12 h-12 text-red-500 mx-auto mb-4" />
             <h3 className="text-red-800 text-lg mb-2">Invalid Configuration for Final PT Testing</h3>
             <p className="text-red-600 mb-6">
@@ -695,13 +700,13 @@ export function PTTestingReport({ order, transformer, onBack, user, noTimer = fa
                 <ArrowLeft className="w-4 h-4 mr-2" />
                 Go Back
             </Button>
-        </Card>
+        </Card></ResponsiveReport>
     );
   }
 
   if (loading || transformersData.length === 0) {
       return (
-        <div className="max-w-4xl mx-auto space-y-6">
+        <ResponsiveReport editing={!isReadOnly}><div className="max-w-4xl mx-auto space-y-6">
             <div className="flex items-center justify-between pt-4">
                 <Button onClick={onBack} variant="outline" className="gap-2">
                     <ArrowLeft className="w-4 h-4" />
@@ -709,7 +714,7 @@ export function PTTestingReport({ order, transformer, onBack, user, noTimer = fa
                 </Button>
             </div>
             <div className="p-8 text-center text-gray-500">Loading Final PT testing layout...</div>
-        </div>
+        </div></ResponsiveReport>
       );
   }
 
@@ -768,7 +773,59 @@ export function PTTestingReport({ order, transformer, onBack, user, noTimer = fa
   })();
 
   return (
-    <>
+    <ResponsiveReport editing={!isReadOnly}>
+<div className="test-report-toolbar no-print">
+            <Button variant="outline" size="sm" onClick={onBack} className="gap-2">
+                <ArrowLeft className="w-4 h-4" />
+                Back
+            </Button>
+            <div className="flex gap-2">
+                {isReadOnly && <Badge className="bg-green-100 text-green-700 mt-1 self-center">Completed</Badge>}
+
+                {isReadOnly && (
+                    <Button variant="outline" size="sm" onClick={() => setIsReadOnly(false)} className="gap-2">
+                        <Edit3 className="w-4 h-4" /> Edit
+                    </Button>
+                )}
+
+                {isReadOnly && activeTabId && (noTimer || !(reportsData[activeTabId]?.approved === true || reportsData[activeTabId]?.approved === 'true')) && (
+                    <Button
+                        variant="default"
+                        size="sm"
+                        onClick={handleApproveActiveTransformer}
+                        disabled={isApproving}
+                        className="gap-2 bg-purple-600 hover:bg-purple-700 text-white shadow-md transition-all hover:scale-105"
+                    >
+                        {isApproving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
+                        Approve Unit
+                    </Button>
+                )}
+
+
+
+                {!isReadOnly && activeTabId && getTransformerValidations(activeTabId, reportsData[activeTabId] || {}).hasFail && (
+                    <Button variant="destructive" size="sm" onClick={handleAddToFailed} className="gap-2 transition-all duration-200 hover:scale-105 hover:shadow-md">
+                        <AlertTriangle className="w-4 h-4" /> Add to Failed
+                    </Button>
+                )}
+
+                 {!isReadOnly && (
+                   <Button
+                     onClick={handleSubmit}
+                     disabled={saving}
+                     className="gap-2 bg-green-600 hover:bg-green-700 text-white font-semibold"
+                   >
+                       <Save className="w-4 h-4" />
+                       {saving ? 'Saving...' : 'Save'}
+                   </Button>
+                 )}
+
+                <Button variant="outline" size="sm" onClick={handlePrint} className="gap-2">
+                    <Printer className="w-4 h-4" /> Print Report
+                </Button>
+            </div>
+        </div>
+<>
     <div className="max-w-4xl mx-auto space-y-6">
       {!isReadOnly && <div className="no-print"><MachineBridgeStatus {...machineBridge} onToggleAutoFill={machineBridge.setAutoFillEnabled} /></div>}
         {!noTimer && !isReadOnly && (
@@ -841,57 +898,7 @@ export function PTTestingReport({ order, transformer, onBack, user, noTimer = fa
           }
         `}</style>
 
-        <div className="flex items-center justify-between no-print mb-6">
-            <Button variant="outline" size="sm" onClick={onBack} className="gap-2">
-                <ArrowLeft className="w-4 h-4" />
-                Back
-            </Button>
-            <div className="flex gap-2">
-                {isReadOnly && <Badge className="bg-green-100 text-green-700 mt-1 self-center">Completed</Badge>}
-                
-                {isReadOnly && (
-                    <Button variant="outline" size="sm" onClick={() => setIsReadOnly(false)} className="gap-2">
-                        <Edit3 className="w-4 h-4" /> Edit
-                    </Button>
-                )}
 
-                {isReadOnly && activeTabId && (noTimer || !(reportsData[activeTabId]?.approved === true || reportsData[activeTabId]?.approved === 'true')) && (
-                    <Button 
-                        variant="default" 
-                        size="sm" 
-                        onClick={handleApproveActiveTransformer}
-                        disabled={isApproving}
-                        className="gap-2 bg-purple-600 hover:bg-purple-700 text-white shadow-md transition-all hover:scale-105"
-                    >
-                        {isApproving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
-                        Approve Unit
-                    </Button>
-                )}
-
-
-
-                {!isReadOnly && activeTabId && getTransformerValidations(activeTabId, reportsData[activeTabId] || {}).hasFail && (
-                    <Button variant="destructive" size="sm" onClick={handleAddToFailed} className="gap-2 transition-all duration-200 hover:scale-105 hover:shadow-md">
-                        <AlertTriangle className="w-4 h-4" /> Add to Failed
-                    </Button>
-                )}
-
-                 {!isReadOnly && (
-                   <Button
-                     onClick={handleSubmit}
-                     disabled={saving}
-                     className="gap-2 bg-green-600 hover:bg-green-700 text-white font-semibold"
-                   >
-                       <Save className="w-4 h-4" />
-                       {saving ? 'Saving...' : 'Save'}
-                   </Button>
-                 )}
-
-                <Button variant="outline" size="sm" onClick={handlePrint} className="gap-2">
-                    <Printer className="w-4 h-4" /> Print Report
-                </Button>
-            </div>
-        </div>
         
 
 
@@ -943,14 +950,7 @@ export function PTTestingReport({ order, transformer, onBack, user, noTimer = fa
 
         {!isReadOnly && (
             <div className="no-print mt-6 flex justify-center pb-8">
-                <Button
-                    onClick={handleSubmit}
-                    disabled={saving}
-                    className="bg-green-600 hover:bg-green-700 text-white px-8 py-2.5 font-semibold text-sm shadow-sm gap-2"
-                >
-                    <Save className="w-4 h-4" />
-                    {saving ? 'Saving...' : 'Save'}
-                </Button>
+
             </div>
         )}
 
@@ -1007,5 +1007,5 @@ export function PTTestingReport({ order, transformer, onBack, user, noTimer = fa
         )}
     </div>
 
-  </> );
+  </></ResponsiveReport> );
 }

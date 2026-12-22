@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { useState, useEffect, useRef } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import { Card } from '../ui/card';
@@ -71,7 +72,7 @@ export function CoreTestingReport({ order, onBack }: CoreTestingReportProps) {
   const [loading, setLoading] = useState(false);
   const [reportDate, setReportDate] = useState(() => {
     const today = new Date();
-    return today.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    return formatDate(today);
   });
 
   const printRef = useRef<HTMLDivElement>(null);
@@ -81,7 +82,7 @@ export function CoreTestingReport({ order, onBack }: CoreTestingReportProps) {
 
   // Auto-generate rows based on Assignments
   useEffect(() => {
-    const today = new Date().toLocaleDateString('en-GB');
+    const today = formatDate(new Date());
 
     // Determine the units to test:
     // If assignedUnitIds is present, use those.
@@ -379,7 +380,7 @@ export function CoreTestingReport({ order, onBack }: CoreTestingReportProps) {
           <Button onClick={handlePrint} variant="outline" className="bg-slate-800 text-white hover:bg-slate-900 border-none">
             <Printer className="w-4 h-4 mr-2" /> Print
           </Button>
-          <Button onClick={handleDownload} className="bg-red-600 hover:bg-red-700">
+          <Button onClick={handleDownload} className="bg-[#003a70] hover:bg-[#002a50]">
             <Download className="w-4 h-4 mr-2" /> Download Report
           </Button>
         </div>
@@ -419,7 +420,7 @@ export function CoreTestingReport({ order, onBack }: CoreTestingReportProps) {
       </Card>
       {/* Download Button at Bottom (Screen Only) */}
         <div className="flex justify-end p-6 no-print">
-          <Button onClick={handleDownload} size="sm" className="bg-red-600 hover:bg-red-700">
+          <Button onClick={handleDownload} size="sm" className="bg-[#003a70] hover:bg-[#002a50]">
             <Download className="w-4 h-4" />
           </Button>
         </div>

@@ -1,8 +1,13 @@
+import { LoadState } from '../common/LoadState';
+import { ResponsiveReport } from '../common/ResponsiveReport';
+import { formatDate, formatTime } from '@/utils/formatDate';
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { useAutosave } from '../../utils/useAutosave';
 import { useReactToPrint } from 'react-to-print';
 // Forcing fresh state reload for activeRowsRef
 import { Card } from '../ui/card';
 import { Button } from '../ui/button';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '../ui/dropdown-menu';
 import { Input } from '../ui/input';
 import { handleTableGridKeyDown, handleInputFocus } from '@/utils/tableKeyNavigation';
 import { Badge } from '../ui/badge';
@@ -21,6 +26,7 @@ import {
   Trash2,
   Package,
   CheckCircle2,
+  MoreHorizontal,
 } from 'lucide-react';
 import { CoreTestingOrder } from './CoreTestingOrders';
 import { FailedCoresManager } from './FailedCoresManager';
@@ -48,6 +54,7 @@ import { useCTTimer } from '../../utils/useCTTimer';
 import { CTTimerBadge } from '../tester/CTTimerBadge';
 import { useMachineBridge, MachineReadingPayload, playCaptureChime } from '../../utils/useMachineBridge';
 import { MachineBridgeStatus } from '../common/MachineBridgeStatus';
+import { isMachineNumber } from '../../utils/machineReadings';
 
 interface CoreTestingFormProps {
   order: CoreTestingOrder;
@@ -181,7 +188,7 @@ export function CoreTestingForm({
 
 
 
-  const getSystemDate = () => new Date().toLocaleDateString('en-GB');
+  const getSystemDate = () => formatDate(new Date());
 
   const isRowLocked = (row: CoreTestRow) => {
     // 1. Reserved or Used ready stock cores are ALWAYS locked across ALL views (including pre-test)
@@ -256,7 +263,11 @@ export function CoreTestingForm({
 
 
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false), [loadAttempt, setLoadAttempt] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
+  const [requiresRevalidation, setRequiresRevalidation] = useState(false);
+  const previousConfig = useRef("");
+  const autosave = useAutosave(isPreTest && !isReadOnly && !batchData?.batchId.startsWith("REUSE-") ? batchData?.batchId : "");
   const hasLoadedRef = useRef(false);
 
   // Helper to restore testSetup / testLimits / testSpecification into component state
@@ -336,7 +347,8 @@ export function CoreTestingForm({
   useEffect(() => {
     const loadExistingData = async () => {
       hasLoadedRef.current = false;
-      setIsLoading(true);
+      setIsLoading(true); setLoadError(false);
+      let failed = false;
       try {
         // Correct ID for fetching: batchId for pre-test, else orderId
         const isMeteringCheck = coreType === 'Metering';
@@ -366,6 +378,7 @@ export function CoreTestingForm({
               withCredentials: true,
               headers: { 'Authorization': token ? `Bearer ${token}` : '' }
             });
+            setRequiresRevalidation(!!response.data.requiresRevalidation);
           }
 
           if (response.data.numberOfCores !== undefined) {
@@ -457,7 +470,7 @@ export function CoreTestingForm({
             });
           }
           return {
-            date: c.testedAt ? new Date(c.testedAt).toLocaleDateString('en-GB') : getSystemDate(),
+            date: c.testedAt ? formatDate(new Date(c.testedAt)) : getSystemDate(),
             coreVendorNo: c.testResults?.vendorCoreNo || c.batchId || '',
             internalCoreNo: c.coreId,
             value1000: c.testResults?.value1000 || '',
@@ -511,7 +524,7 @@ export function CoreTestingForm({
             const computedRemark = isUsedRow ? 'Used' : (isReservedRow ? 'Reserved' : (isIndividualReuse ? '' : (r.result || '')));
 
             return {
-              date: r.date ? new Date(r.date).toLocaleDateString('en-GB') : getSystemDate(),
+              date: r.date ? formatDate(new Date(r.date)) : getSystemDate(),
               coreVendorNo: r.vendorCoreNo || batchData?.vendorName || defaultVendorStr,
               internalCoreNo: r.internalCoreNo || '',
               dynamicValues,
@@ -547,19 +560,30 @@ export function CoreTestingForm({
             setRows(finalSkeleton);
           }
         }
-      } catch (err) {
-        console.warn("No existing data found, starting fresh.", err);
-        // Fallback skeleton
-        const skeleton = initializeRows();
-        setRows(skeleton);
+      } catch (err: any) {
+        if (!isPreTest && err.response?.status === 404) setRows(initializeRows());
+        else { failed = true; setLoadError(true); }
       } finally {
-        hasLoadedRef.current = true;
+        if (!failed && !isReadOnly && autosave.recovered.length) {
+          for (const [, request] of autosave.recovered) {
+            const data = request.data;
+            if (data.testSetup || data.testLimits) applyLoadedConfig(data.testSetup, data.testLimits, null);
+            if (data.reading) setRows(previous => previous.map(row => row.internalCoreNo !== data.reading.internalCoreNo ? row : {
+              ...row, coreVendorNo: data.reading.vendorCoreNo || row.coreVendorNo, remark: data.reading.result || '',
+              dynamicValues: Object.fromEntries((data.reading.measuredMa || []).map((value: any, index: number) => [String(index + 1), value == null ? '' : String(value)]))
+            }));
+          }
+          toast.info("Recovered unsaved batch changes. Retrying the save.");
+          void autosave.flush();
+        }
+        if (!failed) autosave.recovered.splice(0);
+        hasLoadedRef.current = !failed;
         setIsLoading(false);
       }
     };
 
     loadExistingData();
-  }, [order, coreType, isReadOnly]);
+  }, [order, coreType, isReadOnly, loadAttempt]);
 
 
   // 2. SMART ROW INITIALIZATION & GRANULAR FILTERING
@@ -665,7 +689,7 @@ export function CoreTestingForm({
   const [failedCores, setFailedCores] = useState<FailedCore[]>([]);
   const [showFailedCores, setShowFailedCores] = useState(false);
   const [showPrintLabels, setShowPrintLabels] = useState(false);
-  const [testDate, setTestDate] = useState(new Date().toLocaleDateString('en-GB'));
+  const [testDate, setTestDate] = useState(formatDate(new Date()));
   const [testBy, setTestBy] = useState(user?.fullName || user?.name || '');
   const [authorizedSignatory, setAuthorizedSignatory] = useState(user?.fullName || user?.name || '');
   const [tataRef, setTataRef] = useState('TR-2024-001');
@@ -825,71 +849,41 @@ export function CoreTestingForm({
   }, [specs, testBy, authorizedSignatory, testDate, bsatColumns, protectionBColumns, psBColumns]);
 
 
-  const handleApproveBatch = async () => {
-    if (!isPreTest || !batchData?.batchId) return;
-
-    const { passed, failed } = getPassFailCount();
-    const totalTested = passed + failed;
-
-    if (totalTested < localCoreCount) {
-      if (!window.confirm(`Only ${totalTested} out of ${localCoreCount} cores have been tested. Are you sure you want to approve the batch? Untested cores will remain in the batch.`)) {
-        return;
-      }
-    } else {
-      if (!window.confirm(`Are you sure you want to approve this batch? ${passed} cores will be moved to Ready Stock.`)) {
-        return;
-      }
+  useEffect(() => {
+    if (isLoading || !hasLoadedRef.current || !isPreTest || isReadOnly) return;
+    const config = JSON.stringify([specs, bsatColumns, protectionBColumns, psBColumns]);
+    if (previousConfig.current && previousConfig.current !== config && rows.some(row => Object.values(row.dynamicValues).some(value => value !== ''))) {
+      setRequiresRevalidation(true);
+      setRows(previous => previous.map(row => /^PRE[_ ]TESTED$/.test(row.remark) ? row : {...row, remark: ''}));
     }
+    previousConfig.current = config;
+  }, [isLoading, specs, bsatColumns, protectionBColumns, psBColumns]);
 
+  const revalidateReadings = async () => {
+    if (!await autosave.flush()) return;
     try {
-      setIsSaving(true);
-      const isMetering = coreType === 'Metering';
-      const isPS = coreType === 'PS';
+      const {data} = await axios.patch('/pre-test-batches/' + batchData?.batchId, {revalidate: true});
+      const results = new Map(data.readings.map((row: any) => [row.internalCoreNo, row.result]));
+      setRows(previous => previous.map(row => ({...row, remark: String(results.get(row.internalCoreNo) || '')})));
+      setRequiresRevalidation(false);
+      toast.success('Readings revalidated against the current configuration.');
+    } catch { toast.error('Unable to revalidate readings. Please retry.'); }
+  };
 
-      const validReadings = rows.filter(row => {
-        const hasId = row.internalCoreNo && String(row.internalCoreNo).trim() !== '';
-        const hasDynValues = Object.values(row.dynamicValues || {}).some(v => v !== '' && v !== null);
-        const hasSingleValue = row.singleValue !== '' && row.singleValue !== null;
-        return hasId && (hasDynValues || hasSingleValue || row.remark === 'P' || row.remark === 'F');
-      });
-
-      const activeCols = isMetering ? bsatColumns : (isProtectionCore ? protectionBColumns : psBColumns);
-      const vendorsList = getVendors();
-      const defaultVendorStr = vendorsList.length > 0 && vendorsList[0] ? `${vendorsList[0].serialNo} - ${vendorsList[0].name}` : '';
-
-      // 1. Post passed cores to batch-add
-      const passReadings = validReadings.filter(r => r.remark === 'P');
-      if (passReadings.length > 0) {
-        await axios.post('/ready-transformers/batch-add', {
-          batchId: batchData.batchId,
-          coreType: coreType,
-          turns: specs.turnUsed || '10',
-          vendorName: batchData.vendorName || 'VENDOR',
-          readings: passReadings.map(row => ({
-            internalCoreNo: row.internalCoreNo,
-            vendorCoreNo: row.coreVendorNo || defaultVendorStr,
-            result: 'P',
-            measuredMa: activeCols.map(col => {
-              const v = row.dynamicValues?.[col.id];
-              return (v === '' || v == null) ? null : (parseFloat(v) || 0);
-            }),
-            value: row.singleValue ? parseFloat(row.singleValue) : null,
-            dynamicValues: row.dynamicValues
-          }))
-        }, { withCredentials: true });
-      }
-
-      // 2. Approve batch
-      const res = await axios.post(`/pre-test-batches/${batchData.batchId}/approve`, {}, {
-        withCredentials: true
-      });
-      if (res.status === 200) {
-        toast.success(`Batch approved! ${passed} passed cores moved directly to Ready Stock.`);
-        onBack();
-      }
-    } catch (err: any) {
-      console.error("Approve batch error:", err);
-      toast.error(err.response?.data?.message || "Failed to approve batch");
+  const handleApproveBatch = async () => {
+    if (!isPreTest || !batchData?.batchId || isSaving || requiresRevalidation) return;
+    if (!await autosave.flush()) {
+      toast.error("Save batch changes before approving.");
+      return;
+    }
+    if (!window.confirm("Approve this batch and move all passed cores to Ready Stock?")) return;
+    setIsSaving(true);
+    try {
+      await axios.post("/pre-test-batches/" + batchData.batchId + "/approve", {}, { withCredentials: true });
+      toast.success("Batch approved and moved to Ready Stock.");
+      onBack();
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || "Failed to approve batch.");
     } finally {
       setIsSaving(false);
     }
@@ -908,15 +902,14 @@ export function CoreTestingForm({
     }
   };
 
-  const performConfigSave = async (updatedSpecs?: any) => {
+  const configRequest = (updatedSpecs?: any) => {
     if (isReadOnly || !hasLoadedRef.current || !isPreTest || !batchData?.batchId || batchData.batchId.startsWith('REUSE-')) return;
     const currentSpecs = updatedSpecs || specsRef.current;
     const currentBsatCols = bsatColumnsRef.current;
     const currentProtCols = protectionBColumnsRef.current;
     const currentPsCols = psBColumnsRef.current;
 
-    try {
-      const payload = {
+    const payload = {
         testSetup: {
           [isMetering ? 'coreMaterial' : 'description']: isMetering
             ? (coreTypeNano || "TOROIDAL CORE NANO CRYSTALLINE")
@@ -949,18 +942,13 @@ export function CoreTestingForm({
         }
       };
 
-      await axios.patch(`/pre-test-batches/${batchData.batchId}`, payload, {
-        withCredentials: true
-      });
-    } catch (err) {
-      console.error("Config autosave failed", err);
-    }
+      return { url: "/pre-test-batches/" + batchData.batchId, method: "patch" as const, data: payload };
   };
 
-  const configSaveTimer = useRef<NodeJS.Timeout | null>(null);
   const debouncedSaveConfig = (updatedSpecs?: any) => {
-    if (configSaveTimer.current) clearTimeout(configSaveTimer.current);
-    configSaveTimer.current = setTimeout(() => performConfigSave(updatedSpecs), 1500);
+    if (!isReadOnly && isPreTest && batchData?.batchId && !batchData.batchId.startsWith("REUSE-")) {
+      autosave.save("config", configRequest(updatedSpecs));
+    }
   };
 
   const getFailureReason = (row: CoreTestRow): string => {
@@ -1279,7 +1267,8 @@ export function CoreTestingForm({
       if (isPreTest && batchData?.batchId) {
         const rowToSave = nextRows[currentIndex + 1];
         if (rowToSave) {
-          await performRowSave(rowToSave, currentIndex + 1);
+          debouncedSaveRow(rowToSave, currentIndex + 1);
+          if (!await autosave.flush()) throw new Error("Unable to save replacement core.");
         }
       } else {
         await handleSave(nextRows);
@@ -1349,24 +1338,14 @@ export function CoreTestingForm({
     }
   };
 
-  const saveTimers = useRef<{ [key: number]: NodeJS.Timeout }>({});
-
-  useEffect(() => {
-    return () => {
-      // Cleanup all pending timers on unmount
-      Object.values(saveTimers.current).forEach(timer => clearTimeout(timer));
-    };
-  }, []);
-
-  const performRowSave = async (row: CoreTestRow, index: number) => {
+  const rowRequest = (row: CoreTestRow) => {
     if (!isPreTest || !batchData?.batchId || batchData.batchId.startsWith('REUSE-')) return;
     const currentSpecs = specsRef.current;
     const currentBsatCols = bsatColumnsRef.current;
     const currentProtCols = protectionBColumnsRef.current;
     const currentPsCols = psBColumnsRef.current;
 
-    setIsSaving(true);
-    try {
+
       const [day, month, year] = testDate.split('/');
       const formattedDate = new Date(`${year}-${month}-${day}`);
 
@@ -1400,7 +1379,10 @@ export function CoreTestingForm({
           },
           turnsUsed: parseInt(currentSpecs.turnUsed || '0') || 0,
           areaSqCm: parseFloat(currentSpecs.area || '0') || 0,
-          mmp: parseFloat(currentSpecs.mmp || '0') || 0
+          mmp: parseFloat(currentSpecs.mmp || '0') || 0,
+          testBy: testByRef.current,
+          authorizedSignatory: authSigRef.current,
+          testDate: testDateRef.current
         },
         testLimits: isMetering ? {
           bsatGauss: currentBsatCols.map(col => parseFloat(col.bsatValue) || 0),
@@ -1417,47 +1399,19 @@ export function CoreTestingForm({
         }
       };
 
-      console.log(`DEBUG: Saving row ${index} (${payload.reading.internalCoreNo}) to batch ${batchData.batchId}`);
-      const token = localStorage.getItem('token');
-      await axios.post(`/pre-test-batches/${batchData.batchId}/save-reading`, payload, {
-        withCredentials: true,
-        headers: { 'Authorization': token ? `Bearer ${token}` : '' }
-      });
+      return { url: "/pre-test-batches/" + batchData.batchId + "/save-reading", method: "post" as const, data: payload };
 
-      console.log("DEBUG: Save successful for row", index);
-      delete saveTimers.current[index];
-    } catch (err) {
-      console.error("Autosave failed", err);
-    } finally {
-      setIsSaving(false);
-    }
   };
 
-  const debouncedSaveRow = (row: CoreTestRow, index: number) => {
-    if (saveTimers.current[index]) clearTimeout(saveTimers.current[index]);
-    saveTimers.current[index] = setTimeout(() => performRowSave(row, index), 1500);
+  const debouncedSaveRow = (row: CoreTestRow, _index: number) => {
+    if (isReadOnly || !isPreTest || !batchData?.batchId || batchData.batchId.startsWith("REUSE-")) return;
+    autosave.save(row.internalCoreNo, rowRequest(row));
   };
 
   const handleBack = async () => {
-    if (isPreTest && batchData?.batchId) {
-      setIsSaving(true);
-      // 1. Flush pending row saves
-      const timers = Object.entries(saveTimers.current);
-      for (const [index, timer] of timers) {
-        clearTimeout(timer);
-        const idx = parseInt(index);
-        const row = activeRowsRef.current[idx];
-        if (row) {
-          await performRowSave(row, idx);
-        }
-      }
-
-      // 2. Flush config save
-      if (configSaveTimer.current) {
-        clearTimeout(configSaveTimer.current);
-        await performConfigSave();
-      }
-      setIsSaving(false);
+    if (!await autosave.flush()) {
+      toast.error("Unable to save batch changes. Retry before leaving.");
+      return;
     }
     onBack();
   };
@@ -1469,7 +1423,7 @@ export function CoreTestingForm({
   const [highlightedRowIndex, setHighlightedRowIndex] = useState<number | null>(null);
 
   const handleMachineReading = useCallback((payload: MachineReadingPayload) => {
-    if (isReadOnly) return;
+    if (isReadOnly || isLoading || loadError || isSaving) return;
     const currentRows = activeRowsRef.current && activeRowsRef.current.length > 0 ? activeRowsRef.current : rows;
     if (!currentRows || currentRows.length === 0) return;
 
@@ -1520,6 +1474,8 @@ export function CoreTestingForm({
     // Map dynamicValues
     const columns = isProtectionCore ? protectionBColumns : (isPSCore ? psBColumns : bsatColumns);
     const newDynValues = { ...(targetRow.dynamicValues || {}) };
+    const fluxPoint = payload.metadata?.fluxPoint ?? mapped.fluxPoint;
+    if (fluxPoint !== undefined && (!isMachineNumber(fluxPoint) || !columns.some(col => Number(col.bsatValue) === Number(fluxPoint)))) return;
 
     // Find any single-reading candidate (for PS Core, single-column Protection, or single value test set)
     const singleVal =
@@ -1532,6 +1488,7 @@ export function CoreTestingForm({
       undefined;
 
     columns.forEach((col, idx) => {
+      if (fluxPoint !== undefined && Number(col.bsatValue) !== Number(fluxPoint)) return;
       // 1. Check direct col id
       if (mapped[col.id] !== undefined && mapped[col.id] !== '') {
         newDynValues[col.id] = String(mapped[col.id]);
@@ -1545,9 +1502,9 @@ export function CoreTestingForm({
       }
 
       // 3. For single-column tests (PS Core, Protection) or first column fallback:
-      if ((columns.length === 1 || idx === 0) && singleVal !== undefined) {
+      if ((fluxPoint !== undefined || columns.length === 1 || idx === 0) && singleVal !== undefined) {
         const hasExplicitPoint = mapped[col.id] !== undefined || mapped[valKey] !== undefined || mapped[col.bsatValue] !== undefined;
-        if (!hasExplicitPoint && (columns.length === 1 || !newDynValues[col.id])) {
+        if (!hasExplicitPoint && (fluxPoint !== undefined || columns.length === 1 || !newDynValues[col.id])) {
           newDynValues[col.id] = String(singleVal);
         }
       }
@@ -1570,6 +1527,7 @@ export function CoreTestingForm({
       targetRow.value7000 = String(mapped['value7000']);
     }
 
+    if (!columns.some(col => newDynValues[col.id] !== currentRow.dynamicValues?.[col.id])) return;
     targetRow.dynamicValues = newDynValues;
     targetRow.remark = calculateRemark(targetRow);
 
@@ -1606,7 +1564,7 @@ export function CoreTestingForm({
         setFocusedRowIndex(targetIndex + 1);
       }
     }
-  }, [isReadOnly, isProtectionCore, isPSCore, protectionBColumns, psBColumns, bsatColumns, isPreTest, batchData, rows]);
+  }, [isReadOnly, isLoading, loadError, isSaving, isProtectionCore, isPSCore, protectionBColumns, psBColumns, bsatColumns, isPreTest, batchData, rows]);
 
   const {
     isConnected: isMachineConnected,
@@ -1616,7 +1574,7 @@ export function CoreTestingForm({
     setAutoFillEnabled: setMachineAutoFill,
   } = useMachineBridge({
     targetForm: 'CORE_TESTING',
-    context: { coreType },
+    context: { coreType, batchId: batchData?.batchId, orderId: (order as any)?._id },
     onReadingReceived: handleMachineReading,
   });
 
@@ -1631,6 +1589,7 @@ export function CoreTestingForm({
     }
 
     try {
+      if (!await autosave.flush()) throw new Error("Save changes before discarding a core.");
       if (batchData.batchId.startsWith('REUSE-')) {
         const mongoId = (order as any)?._id || batchData.batchId.replace('REUSE-', '');
         await axios.post(`/ready-transformers/test-individual/${mongoId}`, {
@@ -1673,6 +1632,11 @@ export function CoreTestingForm({
 
   const handleSave = async (rowsOverride?: CoreTestRow[]) => {
     if (isReadOnly) return;
+    if (isPreTest && batchData?.batchId && !batchData.batchId.startsWith("REUSE-")) {
+      if (await autosave.flush()) toast.success("Batch progress saved.");
+      else toast.error("Batch changes could not be saved. Please retry.");
+      return;
+    }
     try {
       const isMetering = coreType === 'Metering';
       const isPS = coreType === 'PS';
@@ -1863,68 +1827,6 @@ export function CoreTestingForm({
           return;
         }
 
-        // Redirect to Pre-Test Batch API for normal batches
-        const batchPayload = {
-          readings: validReadings.map(row => ({
-            date: formattedDate,
-            vendorCoreNo: row.coreVendorNo,
-            internalCoreNo: row.internalCoreNo,
-            ...(isMetering || isProtectionCore || isPSCore
-              ? { measuredMa: (isMetering ? bsatColumns : (isProtectionCore ? protectionBColumns : psBColumns)).map(col => {
-                  const val = row.dynamicValues[col.id];
-                  if (val === '' || val === undefined || val === null) return null;
-                  const num = parseFloat(val);
-                  return isNaN(num) ? null : num;
-                })
-              }
-              : { value: (row.singleValue === '' || row.singleValue === undefined || row.singleValue === null) ? null : parseFloat(row.singleValue) }
-            ),
-            result: row.remark || "",
-            status: row.status || (row.remark === 'P' ? 'PASS' : (row.remark === 'F' ? 'FAIL' : 'PENDING'))
-          })),
-          testSetup: finalPayload.testSetup,
-          testLimits: isMetering ? finalPayload.testLimits : (isProtectionCore || isPSCore ? {
-            bsatGauss: (isProtectionCore ? protectionBColumns : psBColumns).map(col => parseFloat(col.bsatValue) || 0),
-            setMilliVolt: (isProtectionCore ? protectionBColumns : psBColumns).map(col => parseFloat(col.setMvValue) || 0),
-            leLimitMa: (isProtectionCore ? protectionBColumns : psBColumns).map(col => parseFloat(col.leLimitValue) || 0)
-          } : finalPayload.testSpecification)
-        };
-
-        await axios.patch(`/pre-test-batches/${batchData.batchId}`, batchPayload, {
-          withCredentials: true
-        });
-
-        // Also post to batch-add so passed cores ('P') are immediately added to Ready Stock
-        try {
-          const passReadings = validReadings.filter(r => r.remark === 'P');
-          if (passReadings.length > 0) {
-            const activeCols = isMetering ? bsatColumns : (isProtectionCore ? protectionBColumns : psBColumns);
-            await axios.post('/ready-transformers/batch-add', {
-              batchId: batchData.batchId,
-              coreType: coreType,
-              turns: specs.turnUsed || '10',
-              vendorName: batchData.vendorName || 'VENDOR',
-              testSetup: finalPayload.testSetup,
-              testLimits: batchPayload.testLimits,
-              readings: passReadings.map(row => ({
-                internalCoreNo: row.internalCoreNo,
-                vendorCoreNo: row.coreVendorNo,
-                result: 'P',
-                measuredMa: activeCols.map(col => {
-                  const v = row.dynamicValues?.[col.id];
-                  if (v === '' || v === undefined || v === null) return null;
-                  const n = parseFloat(v);
-                  return isNaN(n) ? null : n;
-                })
-              }))
-            }, { withCredentials: true });
-          }
-        } catch (rErr) {
-          console.warn("Direct ready stock sync warning:", rErr);
-        }
-
-        toast.success("Batch progress saved successfully! Passed cores are in Ready Stock.");
-        return;
       }
 
       console.log("DEBUG: Sending Final Payload to Backend:", finalPayload);
@@ -2041,6 +1943,54 @@ export function CoreTestingForm({
 
 
 
+  const autosaveFeedback = isPreTest && !isReadOnly && !batchData?.batchId.startsWith("REUSE-") && (
+    <div className="core-testing-save-status">
+      {requiresRevalidation && <div role="alert" className="text-amber-700">Configuration changed. Review and revalidate existing readings. <Button variant="outline" size="sm" onClick={revalidateReadings}>Revalidate readings</Button></div>}
+      <span role="status" aria-live="polite">{autosave.status}{autosave.status === "Saved" && autosave.savedAt && ' at ' + formatTime(autosave.savedAt)}</span>
+      {(autosave.status === "Save failed" || autosave.status === "Recovered unsaved changes") && <Button variant="outline" size="sm" onClick={() => autosave.flush()}>Retry save</Button>}
+    </div>
+  );
+  const batchApproval = isPreTest && !isReadOnly && !batchData?.batchId.startsWith("REUSE-") && (
+    <Button size="sm" onClick={handleApproveBatch} disabled={isSaving || requiresRevalidation || getPassFailCount().passed !== localCoreCount}>Approve Batch</Button>
+  );
+
+  const reportHeader = (
+    <div className="core-testing-header">
+      <div className="core-testing-header-row">
+        <div className="core-testing-heading">
+          <Button variant="outline" size="sm" onClick={handleBack} className="no-print"><ArrowLeft className="w-4 h-4" />Back</Button>
+          <div>
+            <h2 className="text-xl font-bold text-slate-800">Core Testing Report - {coreType}</h2>
+            <p>{order.jobId} · {order.clientName}</p>
+          </div>
+        </div>
+        <div className="core-testing-actions no-print">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button variant="outline" size="sm"><MoreHorizontal className="w-4 h-4" />Actions</Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {!isReadOnly && <DropdownMenuItem onSelect={() => {
+                if (isProtectionCore) setProtectionConfigured(false);
+                else if (isPSCore) setPsConfigured(false);
+                else setMeteringConfigured(false);
+              }}><Edit className="w-4 h-4" />Edit configuration</DropdownMenuItem>}
+              <DropdownMenuItem onSelect={handlePrintLabels} disabled={getPassedCores().length === 0}><Tag className="w-4 h-4" />Print Labels ({getPassedCores().length})</DropdownMenuItem>
+              {failedCores.length > 0 && <DropdownMenuItem onSelect={() => setShowFailedCores(true)}><AlertTriangle className="w-4 h-4" />View Failed ({failedCores.length})</DropdownMenuItem>}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button variant="outline" size="sm" onClick={() => handlePrintReport()}><Printer className="w-4 h-4" />Print Report</Button>
+          {!isReadOnly && <div className="core-testing-primary-actions">
+            <Button size="sm" variant={batchApproval ? 'outline' : 'default'} onClick={() => handleSave()} disabled={isSaving}><Save className="w-4 h-4" />Save All</Button>
+            {batchApproval}
+          </div>}
+        </div>
+      </div>
+      <div className="core-testing-status-row no-print">
+        <MachineBridgeStatus isConnected={isMachineConnected} activeProfile={machineProfile} autoFillEnabled={machineAutoFill} onToggleAutoFill={setMachineAutoFill} lastReadingTime={machineLastReading} />
+        {autosaveFeedback}
+      </div>
+    </div>
+  );
+
   const renderReadyStockModals = () => {
     console.log(`[RENDER_MODALS] Rendering modals. isReadyModalOpen: ${isReadyModalOpen}, matchingReadyCores: ${matchingReadyCores.length}`);
     return (
@@ -2081,9 +2031,10 @@ export function CoreTestingForm({
     );
   };
 
+  if (loadError) return <LoadState error onRetry={() => setLoadAttempt(value => value + 1)} subject="core test readings" />;
   if (isLoading) {
     return (
-      <div className="space-y-6 p-2 sm:p-6 max-w-[1600px] mx-auto overflow-x-hidden">
+      <ResponsiveReport editing={!isReadOnly}><div className="space-y-6 p-2 sm:p-6 max-w-[1600px] mx-auto overflow-x-hidden">
         <div className="flex items-center justify-between">
           <div>
             <Skeleton className="h-8 w-24 mb-2" />
@@ -2122,13 +2073,13 @@ export function CoreTestingForm({
             ))}
           </div>
         </Card>
-      </div>
+      </div></ResponsiveReport>
     );
   }
 
   if (showPrintLabels) {
     return (
-      <>
+      <ResponsiveReport editing={!isReadOnly}><>
         <CoreLabelsPrint
           cores={getPassedCores()}
           order={order}
@@ -2136,20 +2087,20 @@ export function CoreTestingForm({
           onBack={() => setShowPrintLabels(false)}
         />
         {renderReadyStockModals()}
-      </>
+      </></ResponsiveReport>
     );
   }
 
   if (showFailedCores) {
     return (
-      <>
+      <ResponsiveReport editing={!isReadOnly}><>
         <FailedCoresManager
           failedCores={failedCores}
           onBack={() => setShowFailedCores(false)}
           showBackButton={true}
         />
         {renderReadyStockModals()}
-      </>
+      </></ResponsiveReport>
     );
   }
 
@@ -2205,7 +2156,7 @@ export function CoreTestingForm({
       };
 
       return (
-        <div className="space-y-6 p-2 sm:p-6 max-w-[1600px] mx-auto overflow-x-hidden">
+        <ResponsiveReport editing={!isReadOnly}><div className="space-y-6 p-2 sm:p-6 max-w-[1600px] mx-auto overflow-x-hidden">
           {/* Header */}
           <div className="flex items-center justify-between">
             <div>
@@ -2386,13 +2337,13 @@ export function CoreTestingForm({
               </div>
             </div>
           </Card>
-        </div>
+        </div></ResponsiveReport>
       );
     }
 
     // Protection Testing Form (after configuration)
     return (
-      <div ref={printRef} className="space-y-4 p-2 sm:p-6 max-w-[1600px] mx-auto overflow-x-hidden">
+      <ResponsiveReport editing={!isReadOnly}><div ref={printRef} className="space-y-4 p-2 sm:p-6 max-w-[1600px] mx-auto overflow-x-hidden">
         <TimerDisplay />
         {isReadOnly && (
           <div className="bg-amber-100 border-l-4 border-amber-500 text-amber-700 p-4 mb-4" role="alert">
@@ -2406,92 +2357,7 @@ export function CoreTestingForm({
           </div>
         )}
         {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <Button
-              variant="outline"
-              onClick={handleBack}
-              size="sm"
-              className="mb-2 gap-1"
-            >
-              <ArrowLeft className="w-3 h-3" />
-              Back
-            </Button>
-            <div className="flex items-center gap-3">
-              <h2 className="text-xl font-bold text-slate-800">Core Testing Report - Protection</h2>
-              {isPreTest && getFilledRowsCount() >= rows.length && rows.length > 0 && (
-                <Badge className="bg-green-600 text-white border-none shadow-sm animate-in fade-in zoom-in duration-300">
-                  <Check className="w-3 h-3 mr-1" />
-                  COMPLETED
-                </Badge>
-              )}
-            </div>
-            <p className="text-sm text-slate-500 mt-1 font-medium flex items-center gap-2">
-              <span className="bg-slate-100 px-2 py-0.5 rounded text-slate-700">{order.jobId}</span>
-              <span>•</span>
-              <span>{order.clientName}</span>
-            </p>
-          </div>
-          <div className="flex gap-2 items-center">
-            <MachineBridgeStatus
-              isConnected={isMachineConnected}
-              activeProfile={machineProfile}
-              autoFillEnabled={machineAutoFill}
-              onToggleAutoFill={setMachineAutoFill}
-              lastReadingTime={machineLastReading}
-            />
-            {protectionConfigured && !isReadOnly && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1 border-blue-300 text-blue-600 hover:bg-blue-50"
-                onClick={() => {
-                  setProtectionConfigured(false);
-                }}
-              >
-                <Edit className="w-3 h-3" />
-                Edit Config
-              </Button>
-            )}
-            {failedCores.length > 0 && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1 border-red-300 text-red-600 hover:bg-red-50"
-                onClick={() => setShowFailedCores(true)}
-              >
-                <AlertTriangle className="w-3 h-3" />
-                View Failed ({failedCores.length})
-              </Button>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1"
-              onClick={handlePrintReport}
-            >
-              <Printer className="w-3 h-3" />
-              Print Report
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1 border-green-300 text-green-600 hover:bg-green-50"
-              onClick={handlePrintLabels}
-              disabled={getPassedCores().length === 0}
-            >
-              <Tag className="w-3 h-3" />
-              Print Labels ({getPassedCores().length})
-            </Button>
-
-            {!isReadOnly && (
-              <Button size="sm" className="gap-1 bg-green-600 hover:bg-green-700" onClick={() => handleSave()}>
-                <Save className="w-3 h-3" />
-                Save All
-              </Button>
-            )}
-          </div>
-        </div>
+        {reportHeader}
 
         {/* Progress */}
         <Card className="p-3">
@@ -2516,6 +2382,7 @@ export function CoreTestingForm({
           </div>
         </Card>
 
+        {!isReadOnly && <p className="text-xs text-gray-500 no-print">Keyboard: Tab or Enter for the next reading, Shift+Tab for the previous reading, and arrow keys to move between cells.</p>}
         {/* Protection Core Testing Form */}
         <Card className="overflow-x-auto shadow-sm">
           <div className="min-w-full">
@@ -2836,13 +2703,13 @@ export function CoreTestingForm({
                 <h4 className="font-medium text-blue-900">Testing Summary</h4>
                 {isPreTest && (
                   <>
-                    {isSaving ? (
+                    {isSaving || autosave.status === "Saving..." ? (
                       <div className="flex items-center gap-1.5 text-xs text-blue-600 bg-blue-100/50 px-2 py-0.5 rounded-full animate-pulse border border-blue-200">
                         <div className="w-1.5 h-1.5 bg-blue-600 rounded-full"></div>
                         Saving...
                       </div>
                     ) : (
-                      Object.keys(saveTimers.current).length === 0 && (
+                      autosave.status === "Saved" && (
                         <div className="flex items-center gap-1 text-[10px] text-green-600 font-medium">
                           <Check className="w-3 h-3" />
                           Saved
@@ -2895,7 +2762,7 @@ export function CoreTestingForm({
           />
         </div>
         {renderReadyStockModals()}
-      </div>
+      </div></ResponsiveReport>
     );
   }
 
@@ -2951,7 +2818,7 @@ export function CoreTestingForm({
       };
 
       return (
-        <div className="space-y-6 p-2 sm:p-6 max-w-[1600px] mx-auto overflow-x-hidden">
+        <ResponsiveReport editing={!isReadOnly}><div className="space-y-6 p-2 sm:p-6 max-w-[1600px] mx-auto overflow-x-hidden">
           {/* Header */}
           <div className="flex items-center justify-between">
             <div>
@@ -3132,13 +2999,13 @@ export function CoreTestingForm({
               </div>
             </div>
           </Card>
-        </div>
+        </div></ResponsiveReport>
       );
     }
 
     // PS Testing Form (after configuration)
     return (
-      <div ref={printRef} className="space-y-4 p-2 sm:p-6 max-w-[1600px] mx-auto overflow-x-hidden">
+      <ResponsiveReport editing={!isReadOnly}><div ref={printRef} className="space-y-4 p-2 sm:p-6 max-w-[1600px] mx-auto overflow-x-hidden">
         <TimerDisplay />
         {isReadOnly && (
           <div className="bg-amber-100 border-l-4 border-amber-500 text-amber-700 p-4 mb-4" role="alert">
@@ -3152,92 +3019,7 @@ export function CoreTestingForm({
           </div>
         )}
         {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <Button
-              variant="outline"
-              onClick={handleBack}
-              size="sm"
-              className="mb-2 gap-1"
-            >
-              <ArrowLeft className="w-3 h-3" />
-              Back
-            </Button>
-            <div className="flex items-center gap-3">
-              <h2 className="text-xl font-bold text-slate-800">Core Testing Report - PS</h2>
-              {isPreTest && getFilledRowsCount() >= rows.length && rows.length > 0 && (
-                <Badge className="bg-green-600 text-white border-none shadow-sm animate-in fade-in zoom-in duration-300">
-                  <Check className="w-3 h-3 mr-1" />
-                  COMPLETED
-                </Badge>
-              )}
-            </div>
-            <p className="text-sm text-slate-500 mt-1 font-medium flex items-center gap-2">
-              <span className="bg-slate-100 px-2 py-0.5 rounded text-slate-700">{order.jobId}</span>
-              <span>•</span>
-              <span>{order.clientName}</span>
-            </p>
-          </div>
-          <div className="flex gap-2 items-center">
-            <MachineBridgeStatus
-              isConnected={isMachineConnected}
-              activeProfile={machineProfile}
-              autoFillEnabled={machineAutoFill}
-              onToggleAutoFill={setMachineAutoFill}
-              lastReadingTime={machineLastReading}
-            />
-            {psConfigured && !isReadOnly && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1 border-blue-300 text-blue-600 hover:bg-blue-50"
-                onClick={() => {
-                  setPsConfigured(false);
-                }}
-              >
-                <Edit className="w-3 h-3" />
-                Edit Config
-              </Button>
-            )}
-            {failedCores.length > 0 && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1 border-red-300 text-red-600 hover:bg-red-50"
-                onClick={() => setShowFailedCores(true)}
-              >
-                <AlertTriangle className="w-3 h-3" />
-                View Failed ({failedCores.length})
-              </Button>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1"
-              onClick={handlePrintReport}
-            >
-              <Printer className="w-3 h-3" />
-              Print Report
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1 border-green-300 text-green-600 hover:bg-green-50"
-              onClick={handlePrintLabels}
-              disabled={getPassedCores().length === 0}
-            >
-              <Tag className="w-3 h-3" />
-              Print Labels ({getPassedCores().length})
-            </Button>
-
-            {!isReadOnly && (
-              <Button size="sm" className="gap-1 bg-green-600 hover:bg-green-700" onClick={() => handleSave()}>
-                <Save className="w-3 h-3" />
-                Save All
-              </Button>
-            )}
-          </div>
-        </div>
+        {reportHeader}
 
         {/* Progress */}
         <Card className="p-3">
@@ -3262,6 +3044,7 @@ export function CoreTestingForm({
           </div>
         </Card>
 
+        {!isReadOnly && <p className="text-xs text-gray-500 no-print">Keyboard: Tab or Enter for the next reading, Shift+Tab for the previous reading, and arrow keys to move between cells.</p>}
         {/* PS Core Testing Form */}
         <Card className="overflow-x-auto shadow-sm">
           <div className="min-w-full">
@@ -3583,13 +3366,13 @@ export function CoreTestingForm({
                 <h4 className="font-medium text-blue-900">Testing Summary</h4>
                 {isPreTest && (
                   <>
-                    {isSaving ? (
+                    {isSaving || autosave.status === "Saving..." ? (
                       <div className="flex items-center gap-1.5 text-xs text-blue-600 bg-blue-100/50 px-2 py-0.5 rounded-full animate-pulse border border-blue-200">
                         <div className="w-1.5 h-1.5 bg-blue-600 rounded-full"></div>
                         Saving...
                       </div>
                     ) : (
-                      Object.keys(saveTimers.current).length === 0 && (
+                      autosave.status === "Saved" && (
                         <div className="flex items-center gap-1 text-[10px] text-green-600 font-medium">
                           <Check className="w-3 h-3" />
                           Saved
@@ -3642,7 +3425,7 @@ export function CoreTestingForm({
           />
         </div>
         {renderReadyStockModals()}
-      </div>
+      </div></ResponsiveReport>
     );
   }
 
@@ -3694,7 +3477,7 @@ export function CoreTestingForm({
     };
 
     return (
-      <div className="space-y-6 p-2 sm:p-6 max-w-[1600px] mx-auto overflow-x-hidden">
+      <ResponsiveReport editing={!isReadOnly}><div className="space-y-6 p-2 sm:p-6 max-w-[1600px] mx-auto overflow-x-hidden">
         {/* Header */}
         <div className="flex items-center justify-between">
           <div>
@@ -3876,13 +3659,13 @@ export function CoreTestingForm({
           </div>
         </Card>
         {renderReadyStockModals()}
-      </div>
+      </div></ResponsiveReport>
     );
   }
 
   // Metering/PS Core Template (Original)
   return (
-    <div ref={printRef} className="space-y-4 p-2 sm:p-6 max-w-[1600px] mx-auto overflow-x-hidden">
+    <ResponsiveReport editing={!isReadOnly}><div ref={printRef} className="space-y-4 p-2 sm:p-6 max-w-[1600px] mx-auto overflow-x-hidden">
       <TimerDisplay />
       {isReadOnly && (
         <div className="bg-amber-100 border-l-4 border-amber-500 text-amber-700 p-4 mb-4" role="alert">
@@ -3896,92 +3679,7 @@ export function CoreTestingForm({
         </div>
       )}
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <Button
-            variant="outline"
-            onClick={handleBack}
-            size="sm"
-            className="mb-2 gap-1"
-          >
-            <ArrowLeft className="w-3 h-3" />
-            Back
-          </Button>
-          <div className="flex items-center gap-3">
-            <h2 className="text-xl font-bold text-slate-800">Core Testing Report - {coreType}</h2>
-            {isPreTest && getFilledRowsCount() >= rows.length && rows.length > 0 && (
-              <Badge className="bg-green-600 text-white border-none shadow-sm animate-in fade-in zoom-in duration-300">
-                <Check className="w-3 h-3 mr-1" />
-                COMPLETED
-              </Badge>
-            )}
-          </div>
-          <p className="text-sm text-slate-500 mt-1 font-medium flex items-center gap-2">
-            <span className="bg-slate-100 px-2 py-0.5 rounded text-slate-700">{order.jobId}</span>
-            <span>•</span>
-            <span>{order.clientName}</span>
-          </p>
-        </div>
-        <div className="flex gap-2 items-center">
-          <MachineBridgeStatus
-            isConnected={isMachineConnected}
-            activeProfile={machineProfile}
-            autoFillEnabled={machineAutoFill}
-            onToggleAutoFill={setMachineAutoFill}
-            lastReadingTime={machineLastReading}
-          />
-          {!isPSCore && !isProtectionCore && meteringConfigured && !isReadOnly && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1 border-blue-300 text-blue-600 hover:bg-blue-50"
-              onClick={() => {
-                setMeteringConfigured(false);
-              }}
-            >
-              <Edit className="w-3 h-3" />
-              Edit Config
-            </Button>
-          )}
-          {failedCores.length > 0 && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1 border-red-300 text-red-600 hover:bg-red-50"
-              onClick={() => setShowFailedCores(true)}
-            >
-              <AlertTriangle className="w-3 h-3" />
-              View Failed ({failedCores.length})
-            </Button>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1"
-            onClick={handlePrintReport}
-          >
-            <Printer className="w-3 h-3" />
-            Print Report
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1 border-green-300 text-green-600 hover:bg-green-50"
-            onClick={handlePrintLabels}
-            disabled={getPassedCores().length === 0}
-          >
-            <Tag className="w-3 h-3" />
-            Print Labels ({getPassedCores().length})
-          </Button>
-
-          {!isReadOnly && (
-            <Button size="sm" className="gap-1 bg-green-600 hover:bg-green-700" onClick={() => handleSave()}>
-              <Save className="w-3 h-3" />
-              Save All
-            </Button>
-          )}
-        </div>
-      </div>
+      {reportHeader}
 
       {/* Progress */}
       <Card className="p-3">
@@ -4039,7 +3737,8 @@ export function CoreTestingForm({
         </div>
       </Card>
 
-      {/* Testing Form - Table Layout */}
+      {!isReadOnly && <p className="text-xs text-gray-500 no-print">Keyboard: Tab or Enter for the next reading, Shift+Tab for the previous reading, and arrow keys to move between cells.</p>}
+        {/* Testing Form - Table Layout */}
       <Card className="overflow-x-auto print-content">
         <div className="min-w-full">
           <table className="w-full border-collapse text-sm">
@@ -4400,6 +4099,6 @@ export function CoreTestingForm({
       </div>
 
       {renderReadyStockModals()}
-    </div>
+    </div></ResponsiveReport>
   );
 }

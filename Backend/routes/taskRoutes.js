@@ -138,7 +138,7 @@ router.get("/assigneed_orders", isAuthenticated, async (req, res) => {
 
     // 2. Find Assigned Transformers directly
     const { TransformerModel } = require('../models/TransformerModel');
-    const assignedTransformers = await TransformerModel.find(activeAssignmentQuery).select('orderId uniqueId').lean();
+    const assignedTransformers = await TransformerModel.find(activeAssignmentQuery).select('orderId uniqueId testHistory').lean();
 
     console.log("----- DEBUG ASSIGNMENTS -----");
     console.log("User:", namesToCheck);
@@ -198,6 +198,17 @@ router.get("/assigneed_orders", isAuthenticated, async (req, res) => {
       }
     }
 
+    // Completed queues use this stage's approved unit history, including PS/Protection.
+    const ctStage = ['secondary', 'primary', 'final'].includes(stageKey);
+    const completedUnits = ctStage ? await TransformerModel.find({
+      ['testHistory.' + stageKey + '_test.status']: 'Completed',
+      $or: [
+        { ['testHistory.' + stageKey + '_test.tester']: { $in: namesToCheck } },
+        { [assignmentField]: { $in: namesToCheck } }
+      ]
+    }).select('orderId uniqueId').lean() : [];
+    if (ctStage) historyOrderIds = completedUnits.map(unit => unit.orderId);
+
     // 3. Combine Queries based on Filter
     const filterType = req.query.type; // 'active' or 'history'
     let finalOrderQuery = {};
@@ -210,6 +221,8 @@ router.get("/assigneed_orders", isAuthenticated, async (req, res) => {
         _id: { $in: activeOrderIds },
         isApproved: true
       };
+    } else if (filterType === 'history' && ctStage) {
+      finalOrderQuery = { _id: { $in: historyOrderIds }, isApproved: true };
     } else if (filterType === 'history') {
       finalOrderQuery = {
         $or: [
@@ -276,7 +289,8 @@ router.get("/assigneed_orders", isAuthenticated, async (req, res) => {
 
     const enrichedOrders = orders.map((order) => {
       const oId = order._id.toString();
-      const assignedUnitIds = orderToUnitMap[oId] || [];
+      const assignedUnitIds = filterType === 'history' && ctStage ? completedUnits.filter(unit => String(unit.orderId) === oId).map(unit => unit.uniqueId) : orderToUnitMap[oId] || [];
+      const stageStatus = filterType === 'history' ? 'completed' : assignedTransformers.some(unit => String(unit.orderId) === oId && unit.testHistory?.[stageKey + '_test']?.status === 'In Progress') ? 'in-testing' : 'assigned';
 
       let stats = {
         testsCompleted: 0,
@@ -360,7 +374,7 @@ router.get("/assigneed_orders", isAuthenticated, async (req, res) => {
         }
       }
 
-      return { ...order, userStats: stats, assignedUnitIds: assignedUnitIds };
+      return { ...order, ...(ctStage ? { status: stageStatus } : {}), userStats: stats, assignedUnitIds: assignedUnitIds };
     });
 
     res.json(enrichedOrders);
@@ -617,13 +631,17 @@ router.get('/admin/orders', isAuthenticated, async (req, res) => {
     }
 
     if (statusFilter !== 'all') {
-      if (statusFilter === 'Pending') {
+      if (statusFilter === 'active') {
+        query.status = { $nin: ['Completed', 'COMPLETED', 'PT Testing Completed', 'Final Testing Completed'] };
+      } else if (statusFilter === 'unassigned') {
+        query['assignments.0'] = { $exists: false };
+      } else if (statusFilter === 'Pending') {
         query.status = 'Pending Approval';
       } else if (statusFilter === 'Completed') {
         query.status = { $in: ['COMPLETED', 'Completed', 'PT Testing Completed', 'Final Testing Completed'] };
       } else if (statusFilter === 'In Testing') {
         // Exclude Pending and Completed
-        query.status = { $nin: ['Pending Approval', 'COMPLETED', 'Completed', 'PT Testing Completed', 'Final Testing Completed'] };
+        query.status = { $nin: ['Pending Approval', 'Assigned', 'In Progress', 'COMPLETED', 'Completed', 'PT Testing Completed', 'Final Testing Completed'] };
       } else {
         query.status = statusFilter;
       }
@@ -643,7 +661,7 @@ router.get('/admin/orders', isAuthenticated, async (req, res) => {
       const [allCount, pendingCount, inTestingCount, completedCount, assignedCount] = await Promise.all([
         OrderModel.countDocuments({}),
         OrderModel.countDocuments({ status: 'Pending Approval' }),
-        OrderModel.countDocuments({ status: { $nin: ['Pending Approval', 'COMPLETED', 'Completed', 'PT Testing Completed', 'Final Testing Completed'] } }),
+        OrderModel.countDocuments({ status: { $nin: ['Pending Approval', 'Assigned', 'In Progress', 'COMPLETED', 'Completed', 'PT Testing Completed', 'Final Testing Completed'] } }),
         OrderModel.countDocuments({ status: { $in: ['COMPLETED', 'Completed', 'PT Testing Completed', 'Final Testing Completed'] } }),
         OrderModel.countDocuments({ status: { $in: ['Assigned', 'In Progress'] } })
       ]);
@@ -651,7 +669,7 @@ router.get('/admin/orders', isAuthenticated, async (req, res) => {
       const counts = {
         all: allCount,
         Pending: pendingCount,
-        Assigned: assignedCount,
+        Assigned: assignedCount + pendingCount,
         'In Testing': inTestingCount,
         Completed: completedCount
       };
@@ -676,16 +694,24 @@ router.get('/admin/orders', isAuthenticated, async (req, res) => {
 router.get('/orders/clients/stats', isAuthenticated, async (req, res) => {
   try {
     const { OrderModel } = require('../models/OrderModel');
+    const match = {};
+    if (req.query.from || req.query.to) {
+      const { from, to } = req.query;
+      const valid = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+      if (!valid(from) || !valid(to) || from > to) return res.status(400).json({ success: false, message: 'Enter a valid From date on or before the To date.' });
+      match.createdAt = { $gte: new Date(from), $lt: new Date(Date.parse(to) + 86400000) };
+    }
     const stats = await OrderModel.aggregate([
+      { $match: match },
       {
         $group: {
           _id: "$clientName", // Group by Client Name (Correct field: clientName, not companyName)
           totalOrders: { $sum: 1 },
           completedOrders: {
-            $sum: { $cond: [{ $eq: [{ $toUpper: "$status" }, "COMPLETED"] }, 1, 0] }
+            $sum: { $cond: [{ $in: ["$status", ["COMPLETED", "Completed", "PT Testing Completed", "Final Testing Completed"]] }, 1, 0] }
           },
           inProgressOrders: {
-            $sum: { $cond: [{ $ne: [{ $toUpper: "$status" }, "COMPLETED"] }, 1, 0] }
+            $sum: { $cond: [{ $not: [{ $in: ["$status", ["COMPLETED", "Completed", "PT Testing Completed", "Final Testing Completed"]] }] }, 1, 0] }
           },
           // Optional: Get contact info from the latest order for this client
           // We can try to find fields like clientContactNo or emailId if they exist in schema

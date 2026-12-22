@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { useState, useEffect } from 'react';
 import { Card } from '../../ui/card';
 import { Badge } from '../../ui/badge';
@@ -151,7 +152,7 @@ export function FinalReportsList() {
                         const dates = transformers
                             .map(t => t.testHistory?.final_test?.timestamp ? new Date(t.testHistory.final_test.timestamp).getTime() : 0)
                             .filter(d => d > 0);
-                        const lastTestDate = dates.length > 0 ? new Date(Math.max(...dates)).toLocaleDateString() : 'N/A';
+                        const lastTestDate = dates.length > 0 ? formatDate(new Date(Math.max(...dates))) : 'N/A';
 
                         return (
                             <Card

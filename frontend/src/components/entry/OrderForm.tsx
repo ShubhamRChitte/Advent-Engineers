@@ -1,3 +1,4 @@
+import { formatDate } from '@/utils/formatDate';
 import { useState } from 'react';
 import { Card } from '../ui/card';
 import { Button } from '../ui/button';
@@ -57,7 +58,7 @@ export function OrderForm({ transformer, onSubmit, onCancel }: OrderFormProps) {
     { id: '7', name: 'Impedance', value: '', unit: '%' },
   ]);
 
-  const orderDate = new Date().toLocaleDateString();
+  const orderDate = formatDate(new Date());
 
   const [images, setImages] = useState<File[]>([]);
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
