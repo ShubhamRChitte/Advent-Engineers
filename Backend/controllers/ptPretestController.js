@@ -55,7 +55,7 @@ exports.submitReport = async (req, res) => {
 
     res.status(200).json({ 
       success: true, 
-      message: "PT Test Report submitted successfully.",
+      message: "PT Pretesting Report submitted successfully.",
       allCompleted: allCompleted
     });
   } catch (error) {
@@ -110,7 +110,7 @@ exports.approveOrder = async (req, res) => {
         const order = await OrderModel.findById(orderId);
         await NotificationModel.create({
             recipientRole: 'pt',
-            message: `Order pre-testing approved. Ready for Final PT Test.`,
+            message: `Order PT Pretesting approved. Ready for PT Final Testing.`,
             orderId: orderId,
             jobId: order ? order.jobId : 'Unknown Job',
             type: 'STAGE_TRANSITION'
@@ -148,7 +148,7 @@ exports.approveTransformer = async (req, res) => {
     const coreKeys = Object.keys(preTestingObj).filter(k => k !== 'testedBy' && k !== 'date');
 
     if (coreKeys.length === 0) {
-      return res.status(400).json({ success: false, message: "Cannot approve. No core data found in Pre-Testing section." });
+      return res.status(400).json({ success: false, message: "Cannot approve. No core data found in PT Pretesting section." });
     }
 
     const mandatoryPre = ['ratioError100', 'phaseError100'];
@@ -160,7 +160,7 @@ exports.approveTransformer = async (req, res) => {
     if (!isPreComplete) {
       return res.status(400).json({ 
         success: false, 
-        message: "Cannot approve. The report is missing required data in one or more Pre-Testing cores." 
+        message: "Cannot approve. The report is missing required data in one or more PT Pretesting cores." 
       });
     }
 
@@ -212,7 +212,7 @@ exports.approveTransformer = async (req, res) => {
           const order = await OrderModel.findById(orderId);
           await NotificationModel.create({
               recipientRole: 'pt',
-              message: `Order pre-testing approved. Ready for Final PT Test.`,
+              message: `Order PT Pretesting approved. Ready for PT Final Testing.`,
               orderId: orderId,
               jobId: order ? order.jobId : 'Unknown Job',
               type: 'STAGE_TRANSITION'

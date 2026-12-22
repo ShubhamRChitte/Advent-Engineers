@@ -128,6 +128,12 @@ export function AssignTestingWorkflow({ orderData, onComplete, onBack, initialAs
       { id: 'final-test', name: 'Final Test', icon: ClipboardCheck, color: 'green' },
     ];
 
+  const getTestDisplayLabel = (name: string) => {
+    if (name === 'PT Pretest') return 'PT Pretesting';
+    if (name === 'PT Test') return 'PT Final Testing';
+    return name;
+  };
+
   const currentTest = testTypes[currentTestIndex] || testTypes[0] || { id: 'fallback', name: 'Unknown', icon: Zap, color: 'gray' };
 
   // Pre-populate assignments if they exist in orderData (e.g. during edit)
@@ -333,7 +339,7 @@ export function AssignTestingWorkflow({ orderData, onComplete, onBack, initialAs
                       {isCompleted ? <CheckCircle2 className="w-5 h-5" /> : <Icon className="w-5 h-5" />}
                     </div>
                     <span className={`text-sm ${isCurrent ? 'font-medium' : 'text-gray-500'}`}>
-                      {test.name}
+                      {getTestDisplayLabel(test.name)}
                     </span>
                   </div>
                 </div>
@@ -354,7 +360,7 @@ export function AssignTestingWorkflow({ orderData, onComplete, onBack, initialAs
                 return <Icon className={`w-12 h-12 text-${currentTest.color}-600`} />;
               })()}
               <div className="flex-1">
-                <h3>{currentTest.name}</h3>
+                <h3>{getTestDisplayLabel(currentTest.name)}</h3>
                 <p className="text-gray-600 mt-1">
                   Select workers qualified for this test type
                 </p>

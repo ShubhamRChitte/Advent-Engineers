@@ -54,7 +54,7 @@ exports.submitReport = async (req, res) => {
 
     res.status(200).json({ 
       success: true, 
-      message: "PT Test Report submitted successfully.",
+      message: "PT Final Testing Report submitted successfully.",
       allCompleted: allCompleted
     });
   } catch (error) {
@@ -105,7 +105,7 @@ exports.approveOrder = async (req, res) => {
       }
     });
 
-    res.status(200).json({ success: true, message: "PT Testing approved and completed successfully." });
+    res.status(200).json({ success: true, message: "PT Final Testing approved and completed successfully." });
   } catch (error) {
     console.error("Error approving PT order:", error);
     res.status(500).json({ success: false, message: "Server Error", error: error.message });
@@ -125,7 +125,7 @@ exports.approveTransformer = async (req, res) => {
 
     // 2. CHECK: Must have PT testing data
     if (!transformer.testHistory || !transformer.testHistory.pt_test || Object.keys(transformer.testHistory.pt_test).length === 0) {
-      return res.status(400).json({ success: false, message: "Cannot approve. Transformer doesn't have PT testing data saved." });
+      return res.status(400).json({ success: false, message: "Cannot approve. Transformer doesn't have PT Final Testing data saved." });
     }
 
     const ptTest = transformer.testHistory.pt_test;

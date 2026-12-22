@@ -447,7 +447,7 @@ export function PTTestingReport({ order, transformer, onBack, user, noTimer = fa
                     !row.ratioError25 || String(row.ratioError25).trim() === '' ||
                     !row.phaseError25 || String(row.phaseError25).trim() === '') {
                     
-                    toast.error(`Missing Pre-testing data for ${core}. Please ensure Pre-testing is completed first.`);
+                    toast.error(`Missing PT Pretesting data for ${core}. Please ensure PT Pretesting is completed first.`);
                     return;
                 }
             }
@@ -492,7 +492,7 @@ export function PTTestingReport({ order, transformer, onBack, user, noTimer = fa
 
         if (responses.every(r => r.data.success)) {
             markSaved();
-            toast.success(`Successfully submitted ${payloads.length} PT test reports.`);
+            toast.success(`Successfully submitted ${payloads.length} PT Final Testing reports.`);
             if (!noTimer) endTimer(); // Record timer end for delay tracking
             setIsReadOnly(true);
         }
@@ -547,7 +547,7 @@ export function PTTestingReport({ order, transformer, onBack, user, noTimer = fa
       );
 
       if (response.data.success) {
-        toast.success(response.data.message || 'PT Testing approved successfully!');
+        toast.success(response.data.message || 'PT Final Testing approved successfully!');
         if (!noTimer) endTimer(); // Record timer end
         setTimeout(() => {
           onBack();
@@ -555,7 +555,7 @@ export function PTTestingReport({ order, transformer, onBack, user, noTimer = fa
       }
     } catch (error: any) {
       console.error("Approval Error:", error);
-      toast.error(error.response?.data?.message || "Failed to approve PT testing.");
+      toast.error(error.response?.data?.message || "Failed to approve PT Final Testing.");
     } finally {
       setIsApproving(false);
     }
@@ -692,7 +692,7 @@ export function PTTestingReport({ order, transformer, onBack, user, noTimer = fa
     return (
         <ResponsiveReport editing={!isReadOnly}><Card className="p-8 text-center bg-red-50 border-red-200">
             <AlertCircle className="w-12 h-12 text-red-500 mx-auto mb-4" />
-            <h3 className="text-red-800 text-lg mb-2">Invalid Configuration for Final PT Testing</h3>
+            <h3 className="text-red-800 text-lg mb-2">Invalid Configuration for PT Final Testing</h3>
             <p className="text-red-600 mb-6">
                 No PT transformers found for this order, or the order is incorrectly configured.
             </p>
@@ -713,7 +713,7 @@ export function PTTestingReport({ order, transformer, onBack, user, noTimer = fa
                     Back to Assigned Orders
                 </Button>
             </div>
-            <div className="p-8 text-center text-gray-500">Loading Final PT testing layout...</div>
+            <div className="p-8 text-center text-gray-500">Loading PT Final Testing layout...</div>
         </div></ResponsiveReport>
       );
   }
@@ -834,7 +834,7 @@ export function PTTestingReport({ order, transformer, onBack, user, noTimer = fa
               timeLeftMs={timeLeftMs} 
               isOverdue={isOverdue} 
               expectedMinutes={expectedMinutes} 
-              title="PT Final Test"
+              title="PT Final Testing"
             />
           </div>
         )}

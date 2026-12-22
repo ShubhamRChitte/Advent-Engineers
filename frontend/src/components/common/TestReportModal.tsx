@@ -96,7 +96,7 @@ export function TestReportModal({ isOpen, onClose, transformer, order, testType 
             case 'secondary': return `Secondary Test Report - ${transformer.uniqueId}`;
             case 'primary': return `Primary Test Report - ${transformer.uniqueId}`;
             case 'final': return `Final Test Report - ${transformer.uniqueId}`;
-            case 'pt': return `PT Test Report - ${transformer.uniqueId}`;
+            case 'pt': return `PT Final Testing Report - ${transformer.uniqueId}`;
             case 'all': return `Combined Test Report - ${transformer.uniqueId}`;
             default: return 'Test Report';
         }

@@ -65,7 +65,7 @@ export function TesterSidebar({ activeView, setActiveView, userRole }: TesterSid
     if (userRole === 'pt-tester') {
       return [
         { id: 'home', label: 'Home Dashboard', icon: Home },
-        { id: 'testing', label: 'Final PT Testing', icon: ClipboardCheck },
+        { id: 'testing', label: 'PT Final Testing', icon: ClipboardCheck },
         { id: 'inspection', label: 'Inspection', icon: ClipboardCheck },
         { id: 'reports', label: 'Customer Reports', icon: FileText },
         { id: 'view-orders', label: 'View Orders', icon: FileText },

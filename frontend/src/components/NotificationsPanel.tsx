@@ -1,4 +1,5 @@
 import { formatDateTime } from '@/utils/formatDate';
+import { formatPTStageText } from '@/utils/ptStageLabels';
 import { LoadState } from './common/LoadState';
 import { useState, useEffect, useRef } from 'react';
 import axios from '@/utils/axiosConfig';
@@ -234,7 +235,7 @@ export function NotificationsPanel() {
                     <div className="flex-1 min-w-0 pr-8">
                       <div className="mb-2">
                         <h4 className={`text-sm font-semibold ${!notification.isRead ? 'text-blue-900' : 'text-slate-700'}`}>
-                          {notification.message}
+                          {formatPTStageText(notification.message)}
                         </h4>
                       </div>
                       

@@ -503,10 +503,10 @@ export function PTPretestReport({ order, transformer, onBack, user, noTimer = fa
   const handleApproveActiveTransformer = async () => {
     try {
       if (!activeTabId) return;
-      if (!window.confirm("Are you sure you want to approve this unit and send it to Final PT Testing?")) return;
+      if (!window.confirm("Are you sure you want to approve this unit and send it to PT Final Testing?")) return;
       
       await axios.put(`/pt-pretests/transformer/${activeTabId}/approve`, {}, { withCredentials: true });
-      toast.success("Unit approved and sent to Final PT Testing!");
+      toast.success("Unit approved and sent to PT Final Testing!");
       if (!noTimer) endTimer(); // Record timer end for delay tracking
       
       if (onApproveSuccess) {
@@ -543,7 +543,7 @@ export function PTPretestReport({ order, transformer, onBack, user, noTimer = fa
       }
     } catch (error: any) {
       console.error("Approval Error:", error);
-      toast.error(error.response?.data?.message || "Failed to approve PT pretesting.");
+      toast.error(error.response?.data?.message || "Failed to approve PT Pretesting.");
     } finally {
       setIsApproving(false);
     }
@@ -627,7 +627,7 @@ export function PTPretestReport({ order, transformer, onBack, user, noTimer = fa
     return (
         <ResponsiveReport editing={!isReadOnly}><Card className="p-8 text-center bg-red-50 border-red-200">
             <AlertCircle className="w-12 h-12 text-red-500 mx-auto mb-4" />
-            <h3 className="text-red-800 text-lg mb-2">Invalid Configuration for Final PT Pretesting</h3>
+            <h3 className="text-red-800 text-lg mb-2">Invalid Configuration for PT Pretesting</h3>
             <p className="text-red-600 mb-6">
                 No PT transformers found for this order, or the order is incorrectly configured.
             </p>
@@ -648,7 +648,7 @@ export function PTPretestReport({ order, transformer, onBack, user, noTimer = fa
                     Back to Assigned Orders
                 </Button>
             </div>
-            <div className="p-8 text-center text-gray-500">Loading Final PT Pretesting layout...</div>
+            <div className="p-8 text-center text-gray-500">Loading PT Pretesting layout...</div>
         </div></ResponsiveReport>
       );
   }
@@ -766,7 +766,7 @@ export function PTPretestReport({ order, transformer, onBack, user, noTimer = fa
               timeLeftMs={timeLeftMs}
               isOverdue={isOverdue}
               expectedMinutes={expectedMinutes}
-              title="PT Pretest"
+              title="PT Pretesting"
             />
           </div>
         )}
@@ -863,9 +863,9 @@ export function PTPretestReport({ order, transformer, onBack, user, noTimer = fa
           <Card className="p-6 bg-gradient-to-r from-green-50 to-emerald-50 border-2 border-green-200 no-print mt-6 mb-6">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-green-900 font-bold mb-1">Approve & Complete pretesting</h3>
+                <h3 className="text-green-900 font-bold mb-1">Approve & Complete PT Pretesting</h3>
                 <p className="text-sm text-gray-700">
-                  Click approve to finalize the pre-testing report and forward the order to the Final PT Testing section.
+                  Click approve to finalize the PT Pretesting report and forward the order to the PT Final Testing section.
                 </p>
               </div>
               <Button

@@ -1,4 +1,5 @@
 import { formatDateTime } from '@/utils/formatDate';
+import { formatPTStageText } from '@/utils/ptStageLabels';
 import { useState, useEffect } from 'react';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
@@ -175,7 +176,7 @@ const getStartButtonLabel = (role: string, notification: TaskNotification) => {
     case 'pt-tester':
       return `${prefix} PT Final Testing`;
     case 'pt-pretester':
-      return `${prefix} PT Pretest`;
+      return `${prefix} PT Pretesting`;
     default:
       return `${prefix} Testing`;
   }
@@ -316,7 +317,7 @@ export function TesterNotifications({ userRole, onViewOrder, setActiveView }: Te
             orderObjectId: order._id || 'N/A',
             orderId: order.jobId || 'N/A',
             jobId: order.jobId || 'N/A',
-            message: n.message,
+            message: typeof n.message === 'string' ? formatPTStageText(n.message) : n.message,
             clientName: order.clientName || 'N/A',
             transformerName: order.transformerName || 'Check Order',
             transformerType: order.transformerType || 'N/A',

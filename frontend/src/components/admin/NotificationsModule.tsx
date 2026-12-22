@@ -1,4 +1,5 @@
 import { formatDateTime } from '@/utils/formatDate';
+import { formatPTStageText } from '@/utils/ptStageLabels';
 import { useState, useEffect, useCallback } from 'react';
 import axios from '@/utils/axiosConfig';
 import { toast } from 'sonner';
@@ -205,7 +206,7 @@ export function NotificationsModule({ onNavigateToOrder, isActive }: Notificatio
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between mb-1">
                       <h4 className={`text-base font-semibold truncate ${!notification.isRead ? 'text-blue-900' : 'text-slate-700'}`}>
-                        {notification.message}
+                        {formatPTStageText(notification.message)}
                       </h4>
                       <span className="text-xs text-slate-400 whitespace-nowrap ml-4">
                         {formatDateTime(new Date(notification.createdAt))}

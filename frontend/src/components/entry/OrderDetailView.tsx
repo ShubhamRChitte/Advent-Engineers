@@ -546,7 +546,7 @@ export function OrderDetailView({ order, onBack }: OrderDetailViewProps) {
               <tr>
                 <th className="text-left p-4 font-medium text-gray-700">Transformer Id ⬆</th>
                 {isPT ? (
-                  <th className="text-center p-4 font-medium text-gray-700">PT Testing</th>
+                  <th className="text-center p-4 font-medium text-gray-700">PT Final Testing</th>
                 ) : (
                   <>
                     <th className="text-center p-4 font-medium text-gray-700">Core Testing</th>
@@ -787,7 +787,7 @@ export function OrderDetailView({ order, onBack }: OrderDetailViewProps) {
               {isPT ? (
                 <div className="bg-purple-50 border border-purple-200 rounded-lg p-4">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm font-medium text-gray-700">PT Testing</span>
+                    <span className="text-sm font-medium text-gray-700">PT Final Testing</span>
                     <Badge className="bg-purple-600 text-white">{testingStats.ptComplete} Completed</Badge>
                   </div>
                   <div className="w-full bg-purple-200 rounded-full h-2">
@@ -879,7 +879,7 @@ export function OrderDetailView({ order, onBack }: OrderDetailViewProps) {
               {isPT ? (
                 <div className="bg-red-50 border border-red-200 rounded-lg p-4">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm font-medium text-gray-700">PT Testing</span>
+                    <span className="text-sm font-medium text-gray-700">PT Final Testing</span>
                     <Badge className="bg-red-600 text-white">{testingStats.ptRemaining} Remaining</Badge>
                   </div>
                   <div className="w-full bg-red-200 rounded-full h-2">

@@ -84,10 +84,10 @@ export function OrderStatusTracker({
     },
     {
       id: 'pt',
-      label: 'Final PT Testing',
+      label: 'PT Final Testing',
       icon: Zap,
       color: 'purple',
-      description: 'Final PT Testing'
+      description: 'PT Final Testing'
     },
     {
       id: 'completed',

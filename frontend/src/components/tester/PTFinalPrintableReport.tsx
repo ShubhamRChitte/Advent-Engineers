@@ -498,7 +498,7 @@ export function PTFinalPrintableReport({
 
         {/* ── PRE TESTING ────────────────────────────────────── */}
         <div className="pf-section-wrapper">
-          <div className="pf-section-header">Pre Testing</div>
+          <div className="pf-section-header">PT Pretesting</div>
           <table className="pf-table" style={{ marginBottom: 0 }}>
             <colgroup>
               <col style={{ width: '30%' }} />
@@ -727,7 +727,7 @@ export function PTFinalPrintableReport({
                   />
                 )}
                 <br />
-                <span style={{ fontSize: 9, color: '#555' }}>PT Testing Engineer</span>
+                <span style={{ fontSize: 9, color: '#555' }}>PT Final Testing Engineer</span>
               </td>
               <td style={{ textAlign: 'right' }}>
                 <strong>Signature:</strong><br />

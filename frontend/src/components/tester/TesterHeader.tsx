@@ -23,9 +23,9 @@ export function TesterHeader({ user, onLogout, onSwitchRole, onMenuClick, menuOp
       case 'final-tester':
         return 'Final Testing';
       case 'pt-tester':
-        return 'PT Testing';
+        return 'PT Final Testing';
       case 'pt-pretester':
-        return 'PT Pretest';
+        return 'PT Pretesting';
       case 'heating_operator':
         return 'Heating Operator';
       default:
@@ -38,8 +38,8 @@ export function TesterHeader({ user, onLogout, onSwitchRole, onMenuClick, menuOp
     'Secondary Test': { role: 'secondary-tester', label: 'Secondary Testing' },
     'Primary Test': { role: 'after-primary-tester', label: 'Primary Testing' },
     'Final Test': { role: 'final-tester', label: 'Final Testing' },
-    'PT Test': { role: 'pt-tester', label: 'PT Testing' },
-    'PT Pretest': { role: 'pt-pretester', label: 'PT Pretest' },
+    'PT Test': { role: 'pt-tester', label: 'PT Final Testing' },
+    'PT Pretest': { role: 'pt-pretester', label: 'PT Pretesting' },
     'Heating': { role: 'heating_operator', label: 'Heating Operator' }
   };
 

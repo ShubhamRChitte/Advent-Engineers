@@ -449,7 +449,7 @@ export function PTPretestPrintableReport({
 
         {/* ── PRE TESTING ────────────────────────────────────── */}
         <div className="pf-section-wrapper">
-          <div className="pf-section-header">Pre Testing</div>
+          <div className="pf-section-header">PT Pretesting</div>
           <table className="pf-table" style={{ marginBottom: 0 }}>
             <colgroup>
               <col style={{ width: '30%' }} />

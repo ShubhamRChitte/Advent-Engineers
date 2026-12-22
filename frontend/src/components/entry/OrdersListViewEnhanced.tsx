@@ -1,4 +1,5 @@
 import { formatDate } from '@/utils/formatDate';
+import { formatPTStageText } from '@/utils/ptStageLabels';
 import { useRouteState } from '../../utils/useRouteState';
 import { routeOrder } from '../../utils/routeData';
 import { useState, useEffect, useRef } from 'react';
@@ -230,7 +231,7 @@ export function OrdersListViewEnhanced({ userRole, initialOrderId, onClearNav, o
     if (status === 'PT Testing Completed' || status === 'Final Testing Completed') {
       return 'Completed';
     }
-    return status;
+    return formatPTStageText(status);
   };
 
   const getStatusColor = (status: string) => {

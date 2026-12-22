@@ -27,7 +27,7 @@ function formatDateTime(d: string | Date): string {
 }
 
 function stageLabel(stage: string): string {
-  return stage === 'pt_pretest' ? 'PT Pretest' : 'PT Final';
+  return stage === 'pt_pretest' ? 'PT Pretesting' : 'PT Final Testing';
 }
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -193,7 +193,7 @@ export function PTDelayDashboard() {
         <div>
           <h2 className="text-2xl font-bold text-gray-800">PT Delay Tracker</h2>
           <p className="text-gray-500 mt-1 text-sm">
-            Track testing duration and delays for PT Pretest &amp; PT Final stages
+            Track testing duration and delays for PT Pretesting &amp; PT Final Testing stages
           </p>
         </div>
         
@@ -229,8 +229,8 @@ export function PTDelayDashboard() {
             className="border border-gray-300 rounded-md text-sm px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-[#003a70]"
           >
             <option value="">All Stages</option>
-            <option value="pt_pretest">PT Pretest</option>
-            <option value="pt">PT Final</option>
+            <option value="pt_pretest">PT Pretesting</option>
+            <option value="pt">PT Final Testing</option>
           </select>
 
           {/* Quick Date Filters */}
@@ -421,7 +421,7 @@ export function PTDelayDashboard() {
                         <td className="px-4 py-3 font-medium text-gray-800">{row.testerName}</td>
                         <td className="px-4 py-3">
                           <Badge className="bg-blue-100 text-blue-700 text-xs">
-                            {row.role === 'pt-pretester' ? 'PT Pre-Testing Engineer' : 'PT Testing Engineer'}
+                            {row.role === 'pt-pretester' ? 'PT Pretesting Engineer' : 'PT Final Testing Engineer'}
                           </Badge>
                         </td>
                         <td className="px-4 py-3 text-gray-700">{row.totalUnits}</td>

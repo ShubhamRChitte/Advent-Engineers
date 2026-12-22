@@ -1,4 +1,5 @@
 import { formatDate } from '@/utils/formatDate';
+import { formatPTStageText } from '@/utils/ptStageLabels';
 import { useState, useEffect } from 'react';
 import useSWR from 'swr';
 import axios from '@/utils/axiosConfig';
@@ -252,7 +253,7 @@ export function OrdersListView(_props: OrdersListViewProps) {
                   </td>
                   <td className="p-4">
                     <Badge className={getStatusColor(order.status)}>
-                      {order.status}
+                      {formatPTStageText(order.status)}
                     </Badge>
                   </td>
                   <td className="p-4">

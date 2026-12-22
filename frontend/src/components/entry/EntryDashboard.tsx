@@ -13,6 +13,7 @@ interface EntryDashboardProps {
   Updated to fetch dynamic data from Backend 
 */
 import { useState, useEffect } from 'react';
+import { formatPTStageText } from '../../utils/ptStageLabels';
 import axios from '@/utils/axiosConfig';
 
 export function EntryDashboard({ onAddOrder, onManageVendors }: EntryDashboardProps) {
@@ -106,7 +107,7 @@ export function EntryDashboard({ onAddOrder, onManageVendors }: EntryDashboardPr
                   <td className="p-3 text-center">{order.cores}</td>
                   <td className="p-3">
                     <Badge className={order.status === 'Assigned' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}>
-                      {order.status}
+                      {formatPTStageText(order.status)}
                     </Badge>
                   </td>
                 </tr>

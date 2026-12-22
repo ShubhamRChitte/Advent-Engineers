@@ -267,7 +267,7 @@ export function OrderReportsView({ order, clientName, onBack }: OrderReportsView
                 <th className="text-left p-4 font-medium text-gray-700">Transformer Id ⬆</th>
                 {isPTContext ? (
                   <>
-                    <th className="text-center p-4 font-medium text-gray-700">PT Testing</th>
+                    <th className="text-center p-4 font-medium text-gray-700">PT Final Testing</th>
                   </>
                 ) : (
                   <>

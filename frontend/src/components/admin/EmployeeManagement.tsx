@@ -338,8 +338,8 @@ export function EmployeeManagement() {
                 <Label htmlFor="department">Departments *</Label>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button id="department" type="button" variant="outline" className="w-full justify-between bg-input-background border-input font-normal" aria-describedby="department-help" title={formData.departments.join(', ')}>
-                      <span className={formData.departments.length ? 'truncate' : 'truncate text-muted-foreground'}>{formData.departments.join(', ') || 'Select departments'}</span>
+                    <Button id="department" type="button" variant="outline" className="w-full justify-between bg-input-background border-input font-normal" aria-describedby="department-help" title={formData.departments.map(d => d === 'PT Pretest' ? 'PT Pretesting' : d === 'PT Test' ? 'PT Final Testing' : d).join(', ')}>
+                      <span className={formData.departments.length ? 'truncate' : 'truncate text-muted-foreground'}>{formData.departments.map(d => d === 'PT Pretest' ? 'PT Pretesting' : d === 'PT Test' ? 'PT Final Testing' : d).join(', ') || 'Select departments'}</span>
                       <ChevronDown className="w-4 h-4 text-gray-400 shrink-0" />
                     </Button>
                   </DropdownMenuTrigger>
@@ -351,7 +351,7 @@ export function EmployeeManagement() {
                           return {...prev, departments, department:departments[0] || ''};
                         });
                       }}>
-                        {dept}
+                        {dept === 'PT Pretest' ? 'PT Pretesting' : dept === 'PT Test' ? 'PT Final Testing' : dept}
                       </DropdownMenuCheckboxItem>
                     ))}
                   </DropdownMenuContent>

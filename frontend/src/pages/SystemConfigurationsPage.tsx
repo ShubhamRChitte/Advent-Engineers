@@ -45,8 +45,8 @@ export function SystemConfigurationsPage() {
             { key: 'ct_after_primary_single_minutes', label: 'CT After Primary (Single) (mins)' },
             { key: 'ct_after_primary_multi_minutes', label: 'CT After Primary (Multi) (mins)' },
             { key: 'ct_final_minutes', label: 'CT Final Test (mins)' },
-            { key: 'pt_pretest_minutes', label: 'PT Pre-Test (mins)' },
-            { key: 'pt_final_minutes', label: 'PT Final Test (mins)' }
+            { key: 'pt_pretest_minutes', label: 'PT Pretesting (mins)' },
+            { key: 'pt_final_minutes', label: 'PT Final Testing (mins)' }
           ];
           
           const mergedTimers = defaultKeys.map(dk => {

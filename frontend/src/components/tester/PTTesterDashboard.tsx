@@ -66,8 +66,8 @@ export function PTTesterDashboard({ setActiveView, stats, recentActivity, loadin
                 <Zap className="w-5 h-5 text-purple-700" />
             </div>
             <div>
-                <h2 className="text-2xl font-bold text-gray-800">Final PT Testing Dashboard</h2>
-                <p className="text-gray-500 text-sm mt-1">Manage and verify Final PT testing for assigned transformers. Counts show your assigned units; completions use the current IST month. Queues include all-time history.</p>
+                <h2 className="text-2xl font-bold text-gray-800">PT Final Testing Dashboard</h2>
+                <p className="text-gray-500 text-sm mt-1">Manage and verify PT Final Testing for assigned transformers. Counts show your assigned units; completions use the current IST month. Queues include all-time history.</p>
             </div>
         </div>
       </div>
