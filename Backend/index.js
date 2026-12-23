@@ -495,8 +495,8 @@ app.post('/api/strict-approvals/:id/resolve', isAdmin, async (req, res) => {
                 } else {
                   order.currentStage = targetStageApprove;
                   if (order.completionStages) {
-                    if (targetStageApprove === 'primary') order.completionStages.secondary = true;
-                    if (targetStageApprove === 'final') order.completionStages.primary = true;
+                    if (targetStageReject === 'secondary') order.completionStages.secondary = true;
+                    if (targetStageReject === 'primary') order.completionStages.primary = true;
                   }
                   await order.save({ session });
                   // Note: We don't call notifyNextStage here because we already sent it for the "first unit" above
@@ -504,6 +504,7 @@ app.post('/api/strict-approvals/:id/resolve', isAdmin, async (req, res) => {
                 }
               }
             }
+            await require('./utils/secondaryCompletion').reconcileSecondary(order._id, session);
           }
         }
       }

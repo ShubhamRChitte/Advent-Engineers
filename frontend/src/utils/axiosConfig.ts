@@ -31,7 +31,22 @@ axios.interceptors.request.use(
 
 // Response Interceptor: Handle 401s
 axios.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const path = response.config.url?.split('?')[0] || '';
+    const method = response.config.method;
+    if (response.data?.success !== false && (
+      (method === 'put' && /\/notifications\/(?:mark-read|[^/]+\/read)\/?$/.test(path)) ||
+      (method === 'post' && /\/orders\/[^/]+\/finish-secondary\/?$/.test(path)) ||
+      (method === 'delete' && /\/notifications\/[^/]+\/?$/.test(path))
+    )) {
+      window.dispatchEvent(new Event('notifications-updated'));
+    }
+    if (response.data?.success !== false && ['post', 'put', 'patch', 'delete'].includes(method || '') &&
+      (/^\/(?:failed-cores|failed-transformers|return-forms)(?:\/|$)/.test(path) || /\/transformers\/[^/]+\/approve-stage$/.test(path) || /\/strict-approvals\/[^/]+\/resolve$/.test(path))) {
+      window.dispatchEvent(new Event('failures-updated'));
+    }
+    return response;
+  },
   (error) => {
     if (error.response?.status === 401) {
       const isAuthPath = error.config.url?.includes('/auth/login');

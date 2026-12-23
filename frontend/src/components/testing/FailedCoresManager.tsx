@@ -90,7 +90,7 @@ export function FailedCoresManager({ failedCores, onBack, showBackButton = false
         <th colSpan={colSpan} className="px-4 py-3 font-normal text-left bg-white border-b border-gray-100">
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="outline" size="sm">Columns</Button></DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
+            <DropdownMenuContent align="start" className="column-selection-menu">
               {availableColumns.map(colId => <DropdownMenuCheckboxItem key={colId} checked={visibleColumns[colId]} onSelect={event => event.preventDefault()} onCheckedChange={() => toggleColumn(colId)}>{columnLabels[colId]}</DropdownMenuCheckboxItem>)}
             </DropdownMenuContent>
           </DropdownMenu>
@@ -101,11 +101,11 @@ export function FailedCoresManager({ failedCores, onBack, showBackButton = false
 
   useEffect(() => {
     // 1. Structural Protection: Ensure failedCores is always an array
-    setLocalCores(Array.isArray(failedCores) ? failedCores : []);
+    setLocalCores(Array.isArray(failedCores) ? failedCores.filter(core => !['REUSED', 'REUSE_TESTING', 'RETURNED'].includes((core as any).status) && (core as any).returnStatus !== 'RETURNED') : []);
   }, [failedCores]);
 
   // 2. Filter logic: Show only non-returned cores by default unless searched specifically
-  const visibleCores = localCores.filter(c => (c as any).status !== 'RETURNED');
+  const visibleCores = localCores.filter(c => !['REUSED', 'REUSE_TESTING', 'RETURNED'].includes((c as any).status) && (c as any).returnStatus !== 'RETURNED');
 
   const filteredCores = visibleCores.filter(core => {
     if (!core) return false;
@@ -393,6 +393,7 @@ export function FailedCoresManager({ failedCores, onBack, showBackButton = false
       const res = await axios.put(`/failed-cores/${(core as any)._id}/reuse`, {}, { withCredentials: true });
       if (res.data.success) {
         toast.success(`Core ${core.internalCoreNo} sent to Ready Stock for Individual Core Testing!`);
+        setSelectedCores(prev => prev.filter(id => id !== (core as any)._id));
         setLocalCores(prev => prev.map(c => 
           (c as any)._id === (core as any)._id ? { ...c, status: 'REUSED' } : c
         ));
@@ -464,18 +465,14 @@ export function FailedCoresManager({ failedCores, onBack, showBackButton = false
       </div>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <Card className="p-4 border-red-200 bg-red-50">
           <div className="text-sm text-red-600 font-medium">Total Failed Cores</div>
-          <div className="text-3xl font-bold text-red-700 mt-1">{localCores.length}</div>
+          <div className="text-3xl font-bold text-red-700 mt-1">{visibleCores.length}</div>
         </Card>
         <Card className="p-4 border-orange-200 bg-orange-50">
           <div className="text-sm text-orange-600 font-medium">Pending Return</div>
-          <div className="text-3xl font-bold text-orange-700 mt-1">{localCores.filter(c => (c as any).status !== 'RETURNED').length}</div>
-        </Card>
-        <Card className="p-4 border-gray-200 bg-gray-50">
-          <div className="text-sm text-gray-600 font-medium">Returned to Vendor</div>
-          <div className="text-3xl font-bold text-gray-700 mt-1">{localCores.filter(c => (c as any).status === 'RETURNED').length}</div>
+          <div className="text-3xl font-bold text-orange-700 mt-1">{visibleCores.length}</div>
         </Card>
       </div>
 

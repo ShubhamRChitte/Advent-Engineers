@@ -96,7 +96,7 @@ describe('Failed Core Reuse-Fail Loop, Secondary Core Replacement, PT Final Fail
     const newReadyCoreId = addReplacementRes.body.coreId;
     await ctx.roles.core.agent.post(`/api/ready-transformers/test-individual/${addReplacementRes.body._id}`).send({
       isPass: true,
-      testResults: { measuredMa: [6, 12, 18, 24], result: 'P' },
+      testResults: { vendorCoreNo: 'Replacement vendor', measuredMa: [6, 12, 18, 24], result: 'P' },
     });
 
     const ordCreate = await ctx.roles.entry.agent.post('/api/create-order').send(buildCTOrderPayload({ quantity: 1 }));

@@ -1,5 +1,6 @@
 const { saveCoreReadings, saveStageReadings, completeHeating } = require('./helpers/workflow');
 const { startTestServer } = require('./helpers/testServer');
+const {TransformerModel} = require('../models/TransformerModel');
 const {
   buildCTOrderPayload,
   buildMeteringResultBlocks,
@@ -371,6 +372,9 @@ describe('Failed Transformer Exhaustive Paths (Secondary Protection/PS, Primary 
     ];
 
     for (const s of scenarios) {
+      // Each branch starts with a unit awaiting Final Testing; a previous failure
+      // or Heating stage must not be bypassed by posting another Final reading.
+      await TransformerModel.updateOne({uniqueId: unit.uniqueId}, {$set: {currentStage: 'final'}});
       const res = await ctx.roles.final.agent
         .post(`/api/final/${unit.uniqueId}`)
         .send(buildFinalElectricalPayload(s.override));

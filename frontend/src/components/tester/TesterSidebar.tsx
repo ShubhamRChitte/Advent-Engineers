@@ -26,12 +26,10 @@ export function TesterSidebar({ activeView, setActiveView, userRole }: TesterSid
 
   useEffect(() => {
     const fetchCount = async () => {
-      const token = localStorage.getItem('token');
-      if (!token) return;
       
       try {
         if (userRole === 'secondary-tester') {
-          const res = await axios.get(`/failed-transformers/count?stage=PRIMARY_TESTING,FINAL_TESTING`, { withCredentials: true });
+          const res = await axios.get(`/failed-transformers/count?stage=SECONDARY_TESTING,PRIMARY_TESTING,FINAL_TESTING`, { withCredentials: true });
           if (res.data.success) {
             setFailedTransformersCount(res.data.count);
           }
@@ -58,8 +56,10 @@ export function TesterSidebar({ activeView, setActiveView, userRole }: TesterSid
 
     fetchCount();
     const interval = setInterval(fetchCount, 60000);
-    return () => clearInterval(interval);
-  }, [userRole]);
+    window.addEventListener('focus', fetchCount);
+    window.addEventListener('failures-updated', fetchCount);
+    return () => {clearInterval(interval); window.removeEventListener('focus', fetchCount); window.removeEventListener('failures-updated', fetchCount);};
+  }, [userRole, activeView]);
 
   const getMenuItems = (): MenuItem[] => {
     if (userRole === 'pt-tester') {

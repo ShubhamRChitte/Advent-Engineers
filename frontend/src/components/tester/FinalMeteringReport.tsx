@@ -37,6 +37,7 @@ export function FinalMeteringReport({
       onBack={onBack}
       onFail={onFail}
       stage="final"
+      readOnly={transformer.currentStage !== 'final'}
       accuracyClass={core.accuracyClass}
       primaryCurrent={primaryCurrent || ''}
       secondaryCurrent={secondaryCurrent || ''}

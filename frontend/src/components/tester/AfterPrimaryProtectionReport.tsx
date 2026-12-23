@@ -38,6 +38,7 @@ export function AfterPrimaryProtectionReport({
       onBack={onBack}
       onFail={onFail}
       stage="primary"
+      readOnly={transformer.currentStage !== 'primary'}
       accuracyClass={core.accuracyClass}
       primaryCurrent={primaryCurrent || ''}
       secondaryCurrent={secondaryCurrent || ''}

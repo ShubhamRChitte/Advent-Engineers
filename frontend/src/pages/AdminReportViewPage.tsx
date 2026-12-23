@@ -1,5 +1,6 @@
 import { formatDate, formatTime } from '@/utils/formatDate';
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useState, useRef, useMemo } from 'react';
+import {coreReportLayout} from '../utils/coreReportLayout';
 import axios from '@/utils/axiosConfig';
 import { useReactToPrint } from 'react-to-print';
 import { Card } from '../components/ui/card';
@@ -7,204 +8,201 @@ import { Button } from '../components/ui/button';
 import { Printer, ArrowLeft, Loader2, Database } from 'lucide-react';
 import { PTFinalPrintableReport } from '../components/tester/PTFinalPrintableReport';
 import { PrintableCoreReport } from '../components/reports/PrintableCoreReport';
-import { ctReportViewStyles } from '../components/tester/CTTestReportView';
-import { secondaryReportPrintStyles } from '../components/tester/SecondaryReportPrintLayout';
 import { SecondaryReportView } from '../components/tester/SecondaryReportView';
 import { UnifiedCTReport } from '../components/tester/reports/UnifiedCTReport';
+import { coreReportIssues } from '../utils/reportValidation';
+import '../styles/reportViewer.css';
+
+function coreSheetOverflows(root: HTMLElement) {
+    return Array.from(root.querySelectorAll<HTMLElement>('.ucr-report-canvas-page')).some(page => {
+        const table = page.querySelector('table');
+        const signature = page.querySelector('.ucr-sig-line');
+        const clippedCell = Array.from(page.querySelectorAll<HTMLElement>('td, th')).some(cell => cell.scrollWidth > cell.clientWidth + 2 || cell.scrollHeight > cell.clientHeight + 2);
+        return clippedCell || page.scrollHeight > page.clientHeight + 2 || page.scrollWidth > page.clientWidth + 2 ||
+            (!!table && !!signature && table.getBoundingClientRect().bottom > signature.getBoundingClientRect().top - 8);
+    });
+}
 
 export function AdminReportViewPage() {
+    const reportId = window.location.pathname.split('/').pop() || '';
+    const testType = new URLSearchParams(window.location.search).get('type') || 'core';
+    const stageLabels: Record<string, string> = {core: 'Core Testing', secondary: 'After Secondary', primary: 'After Primary', final: 'CT Final Test', heating: 'Heating', pt: 'PT Final Testing', all: 'Full Report'};
     const [transformer, setTransformer] = useState<any>(null);
     const [order, setOrder] = useState<any>(null);
-    const [testType, setTestType] = useState<string>('core');
+    const [unifiedReport, setUnifiedReport] = useState<any>(null);
+    const [selectedCoreIndex, setSelectedCoreIndex] = useState(0);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-
-    // Core specific states
-    const [reportData, setReportData] = useState<any>(null);
-    const [unifiedReport, setUnifiedReport] = useState<any>(null);
-    const [selectedCore, setSelectedCore] = useState<any>(null);
-    const [globalCoreType, setGlobalCoreType] = useState<'Metering' | 'Protection' | 'PS' | 'QA'>('Metering');
-    const [initialCoreSet, setInitialCoreSet] = useState(false);
-
-    useEffect(() => {
-        if (unifiedReport?.reportData && unifiedReport.reportData.length > 0) {
-            // Find if current type exists
-            const coreExists = unifiedReport.reportData.some((c: any) => c.coreType === globalCoreType);
-            if (!coreExists || !initialCoreSet) {
-                // If current type doesn't exist or we haven't set an initial one yet,
-                // set to the first one available in the report.
-                const firstAvailableType = unifiedReport.reportData[0].coreType as 'Metering' | 'Protection' | 'PS' | 'QA';
-                if (firstAvailableType) {
-                    setGlobalCoreType(firstAvailableType);
-                    setSelectedCore(unifiedReport.reportData[0]);
-                    setInitialCoreSet(true);
-                }
-            } else {
-                // Keep current globalCoreType but ensure selectedCore is synced
-                const core = unifiedReport.reportData.find((c: any) => c.coreType === globalCoreType);
-                if (core) {
-                    setSelectedCore(core);
-                }
-            }
-        }
-    }, [globalCoreType, unifiedReport, initialCoreSet]);
-
-    useEffect(() => {
-        const pathParts = window.location.pathname.split('/');
-        const id = pathParts[pathParts.length - 1];
-        
-        const params = new URLSearchParams(window.location.search);
-        const type = params.get('type') || 'core';
-        setTestType(type);
-
-        if (!id) {
-            setError("No Transformer ID provided");
-            setLoading(false);
-            return;
-        }
-
-        fetchData(id, type);
-    }, []);
-
-    const fetchData = async (id: string, type: string) => {
-        setLoading(true);
-        try {
-            // First fetch the basic transformer info
-            const res = await axios.get(`/reports/${id}?stage=${type}`, {
-                withCredentials: true
-            });
-            
-            if (res.data.success) {
-                const fetchedTransformer = res.data.data;
-                const orderData = fetchedTransformer.orderId;
-
-                // Normalize Transformer Data (Flatten from Order)
-                // This matches the mapping in SecondaryTransformersList.tsx
-                if (orderData) {
-                    fetchedTransformer.clientName = orderData.clientName;
-                    fetchedTransformer.jobId = orderData.jobId;
-                    fetchedTransformer.voltageRating = orderData.voltageRating;
-                    fetchedTransformer.stc = orderData.stc;
-                    fetchedTransformer.burden = orderData.burden;
-                    fetchedTransformer.ratedPrimaryCurrent = orderData.ratedPrimaryCurrent;
-                    fetchedTransformer.ratedSecondaryCurrent = orderData.ratedSecondaryCurrent;
-                    
-                    // Add other derived display fields if missing
-                    if (!fetchedTransformer.name) fetchedTransformer.name = orderData.transformerName || 'Transformer';
-                    if (!fetchedTransformer.rating) {
-                        fetchedTransformer.rating = Array.isArray(orderData.ratio) ? orderData.ratio.join('/') : (orderData.ratio || 'N/A');
-                    }
-                    if (!fetchedTransformer.voltageClass) {
-                        fetchedTransformer.voltageClass = orderData.nominalSystemVoltage ? `${orderData.nominalSystemVoltage}kV` : 'N/A';
-                    }
-                    if (!fetchedTransformer.ratios) {
-                        fetchedTransformer.ratios = Array.isArray(orderData.ratio) ? orderData.ratio : (orderData.ratio ? [orderData.ratio] : ['N/A']);
-                    }
-                }
-
-                setTransformer(fetchedTransformer);
-                setOrder(orderData);
-                setReportData(fetchedTransformer);
-
-                // If core or all, fetch core specific datasets from unified endpoint
-                if (type === 'core' || type === 'all') {
-                    const jobId = fetchedTransformer.jobId;
-                    if (jobId) {
-                        try {
-                            const coreRes = await axios.get(`/core-tests/report/${jobId}`, {
-                                withCredentials: true
-                            });
-                            if (coreRes.data) {
-                                setUnifiedReport(coreRes.data);
-                                if (coreRes.data.reportData && coreRes.data.reportData.length > 0) {
-                                    const firstCore = coreRes.data.reportData[0];
-                                    setSelectedCore(firstCore);
-                                    if (firstCore.coreType) {
-                                        setGlobalCoreType(firstCore.coreType);
-                                        setInitialCoreSet(true);
-                                    }
-                                }
-                            }
-                        } catch (err) {
-                            console.error("Failed to fetch unified core report:", err);
-                        }
-                    }
-                }
-            }
- else {
-                setError("Failed to load report data");
-            }
-        } catch (err: any) {
-            console.error('Failed to fetch report:', err);
-            setError(err.response?.data?.error || "Failed to load report data");
-        } finally {
-            setLoading(false);
-        }
-    };
-
-
+    const [printError, setPrintError] = useState('');
+    const [printing, setPrinting] = useState(false);
+    const [contentReady, setContentReady] = useState(false);
+    const [contentIssue, setContentIssue] = useState('');
+    const request = useRef<AbortController | null>(null);
     const printRef = useRef<HTMLDivElement>(null);
-    // No custom pageStyle — the PTFinalPrintableReport component already embeds its own
-    // complete @media print and @page CSS. Overriding it here (especially forcing
-    // .flex { display: block } or width: 190mm on html/body) destroys the report layout.
-    // This matches exactly how PTTestingReport (the working reference) calls useReactToPrint.
+    const [replacementPlacement, setReplacementPlacement] = useState<'append' | 'separate'>('append');
+    const coreLayout = useMemo(() => coreReportLayout(unifiedReport, replacementPlacement), [unifiedReport, replacementPlacement]);
+    const selectedCore = coreLayout.groups[selectedCoreIndex] || null;
+    const selectedReplacements = (unifiedReport?.coreReplacements || []).filter((item: any) => String(item.coreType).toLowerCase() === String(selectedCore?.coreType).toLowerCase());
+    const selectedSeparateIds = coreLayout.separateReplacementIds.filter(id => selectedReplacements.some((item: any) => item.newCoreId === id));
+    const coreIssues = testType === 'core' ? coreReportIssues(selectedCore) : [];
+
+    const fetchData = useCallback(async () => {
+        request.current?.abort();
+        const controller = new AbortController();
+        request.current = controller;
+        setLoading(true);
+        setError(null);
+        setPrintError('');
+        setContentReady(false);
+        setContentIssue('');
+        setTransformer(null);
+        setOrder(null);
+        setUnifiedReport(null);
+        setSelectedCoreIndex(0);
+        try {
+            if (!reportId || !['core', 'secondary', 'primary', 'final', 'heating', 'pt', 'all'].includes(testType)) throw new Error('This report link is invalid.');
+            const config = {withCredentials: true, signal: controller.signal};
+            const res = await axios.get('/reports/' + encodeURIComponent(reportId), {...config, params: {stage: testType}});
+            const record = res.data?.success && res.data?.data;
+            if (!record || ![record._id, record.id, record.uniqueId].includes(reportId)) throw new Error('The returned report does not match the requested transformer.');
+            const orderData = record.orderId;
+            if (!orderData || typeof orderData !== 'object' || !orderData.jobId) throw new Error('The order details for this report are unavailable.');
+            const normalized = {
+                ...record,
+                clientName: orderData.clientName,
+                jobId: orderData.jobId,
+                voltageRating: orderData.voltageRating,
+                stc: orderData.stc,
+                burden: orderData.burden,
+                ratedPrimaryCurrent: orderData.ratedPrimaryCurrent,
+                ratedSecondaryCurrent: orderData.ratedSecondaryCurrent,
+                name: record.name || orderData.transformerName,
+                rating: record.rating || (Array.isArray(orderData.ratio) ? orderData.ratio.join('/') : orderData.ratio),
+                voltageClass: record.voltageClass || (orderData.nominalSystemVoltage ? orderData.nominalSystemVoltage + 'kV' : ''),
+                ratios: record.ratios || (Array.isArray(orderData.ratio) ? orderData.ratio : [orderData.ratio].filter(Boolean))
+            };
+            let coreReport = null;
+            if (testType === 'core') {
+                const coreRes = await axios.get('/core-tests/report/' + encodeURIComponent(orderData.jobId), config);
+                if (coreRes.data?.jobId !== orderData.jobId || !Array.isArray(coreRes.data.reportData)) throw new Error('The saved core report is unavailable or belongs to a different order.');
+                coreReport = coreRes.data;
+            }
+            if (controller.signal.aborted) return;
+            setOrder(orderData);
+            setUnifiedReport(coreReport);
+            setTransformer(normalized);
+        } catch (err: any) {
+            if (!controller.signal.aborted) setError(err.response?.data?.error || err.response?.data?.message || err.message || 'Failed to load report data.');
+        } finally {
+            if (!controller.signal.aborted) setLoading(false);
+        }
+    }, [reportId, testType]);
+
+    useEffect(() => {
+        void fetchData();
+        return () => request.current?.abort();
+    }, [fetchData]);
+
+    useEffect(() => {
+        const content = printRef.current;
+        if (!content || loading || error) { setContentReady(false); return; }
+        const update = () => {
+            const busy = !!content.querySelector('[role="alert"], [role="status"], [data-report-error]');
+            const missing = Array.from(content.querySelectorAll('td')).some(cell => /^(?:Not recorded|Loading\.{3}|NaN|[+-]?Infinity)$/i.test(cell.textContent?.trim() || ''));
+            const overflow = coreSheetOverflows(content);
+            setContentReady(!busy && !overflow);
+            setContentIssue(overflow ? 'Some report content does not fit the A4 sheet. Printing is unavailable to prevent clipped readings.' : missing ? 'Some saved readings are missing or invalid. You can still print this report as shown for review.' : '');
+        };
+        update();
+        const observer = new MutationObserver(update);
+        observer.observe(content, {childList: true, characterData: true, subtree: true});
+        return () => observer.disconnect();
+    }, [loading, error, testType, selectedCoreIndex, replacementPlacement]);
+
+    const hasSavedStageData = (() => {
+        if (!transformer) return false;
+        if (testType === 'core') return !!selectedCore;
+        if (testType === 'heating') return !!(transformer.testHistory?.heating_test || transformer.heatingRecordFromCollection || transformer.processHistory?.ptHeatingRecord?.length || transformer.processHistory?.heatingRecord?.length);
+        const stage = testType === 'all' ? (order?.transformerType === 'PT' ? 'pt' : 'final') : testType;
+        const history = transformer.testHistory?.[stage + '_test'];
+        return !!history && Object.entries(history).some(([key, value]) => !['status', 'tester', 'reportDate', 'isApproved', 'approved', 'timestamp', 'startTime', 'endTime'].includes(key) && (Array.isArray(value) ? value.length > 0 : value != null && value !== ''));
+    })();
+    const canPrint = !loading && !error && contentReady && hasSavedStageData;
     const handlePrint = useReactToPrint({
         contentRef: printRef,
+        documentTitle: 'Advent-' + (transformer?.uniqueId || reportId) + '-' + testType,
+        onBeforePrint: async () => {
+            setPrintError('');
+            if (!canPrint || !printRef.current || printRef.current.querySelector('[role="alert"], [role="status"]')) throw new Error('The report is not ready to print.');
+            setPrinting(true);
+            await document.fonts.ready;
+            await Promise.all(Array.from(printRef.current.querySelectorAll('img')).map(img => img.complete && img.naturalWidth > 0 ? Promise.resolve() : img.decode()));
+            if (coreSheetOverflows(printRef.current)) throw new Error('The report content does not fit the A4 sheet. Please review the saved values before printing.');
+        },
+        onAfterPrint: () => setPrinting(false),
+        onPrintError: (_location, error) => { setPrinting(false); setPrintError(error.message || 'Unable to prepare the report for printing. Please retry after it has fully loaded.'); }
     });
+
     const handleBack = () => {
-        const params = new URLSearchParams(window.location.search);
-        const fromUrl = params.get('from');
-        if (window.history.length > 1) {
-            window.history.back();
-        } else if (fromUrl) {
-            window.location.href = fromUrl;
-        } else {
-            window.close();
+        const from = new URLSearchParams(window.location.search).get('from');
+        if (from) {
+            try {
+                const destination = new URL(from, window.location.origin);
+                if (destination.origin === window.location.origin && !destination.pathname.startsWith('/admin/report/')) {
+                    window.location.assign(destination.href);
+                    return;
+                }
+            } catch {}
         }
+        if (window.history.length > 1) window.history.back();
+        else window.location.assign('/');
+    };
+
+    const selectCore = (index: number) => {
+        setSelectedCoreIndex(index);
+        setContentReady(false);
+        setPrintError('');
+        document.querySelector('main')?.scrollTo({top: 0, behavior: 'auto'});
     };
 
     const renderCoreReport = () => {
-        if (!unifiedReport || !unifiedReport.reportData || unifiedReport.reportData.length === 0) {
-            return (
-                <Card className="p-12 text-center text-gray-500 flex flex-col items-center">
-                    <Database className="w-12 h-12 text-gray-300 mb-4" />
-                    <h3 className="text-lg font-semibold text-gray-800 mb-2">No Reports Generated Yet</h3>
-                    <p className="max-w-md mx-auto">
-                        The test reports for this order have not been finalized into the required multi-core format.
-                    </p>
-                </Card>
-            );
-        }
-
+        const cores = coreLayout.groups;
+        if (!cores.length) return <div role="alert" className="p-12 text-center">No saved core reports are available for this order.</div>;
         return (
-            <div className="space-y-6">
-                {/* Tab Menu UI for Multiple Cores (Hidden in print) */}
-                <div className="flex items-center gap-2 mb-6 no-print overflow-x-auto pt-2 pb-2 print:hidden bg-gray-50/95 backdrop-blur-sm sticky top-0 z-40">
-                    {unifiedReport.reportData.map((core: any, index: number) => {
-                        const isSelected = globalCoreType === core.coreType;
-                        return (
-                            <button
-                                key={index}
-                                onClick={() => setGlobalCoreType(core.coreType)}
-                                className={`
-                                    px-6 py-2.5 rounded-t-lg font-bold text-sm transition-all border-b-2 whitespace-nowrap
-                                    ${isSelected
-                                        ? 'bg-white border-[#1e40af] text-[#1e40af] shadow-sm'
-                                        : 'bg-gray-100 border-transparent text-gray-600 hover:bg-gray-200'
-                                    }
-                                `}
-                            >
-                                {core.coreType || `Core ${index + 1}`} Test
-                                {isSelected && <span className="ml-2 inline-flex h-2 w-2 rounded-full bg-[#1e40af]"></span>}
-                            </button>
-                        );
-                    })}
+            <div className="report-detail-layout">
+                <div role="tablist" aria-label="Core report types" className="report-detail-tabs no-print">
+                    {cores.map((core: any, index: number) => (
+                        <button type="button" role="tab" key={index} id={'core-report-tab-' + index} aria-selected={selectedCoreIndex === index} aria-controls="core-report-panel" tabIndex={selectedCoreIndex === index ? 0 : -1} className="report-detail-tab" onClick={() => selectCore(index)} onKeyDown={event => {
+                            const next = event.key === 'ArrowRight' ? (index + 1) % cores.length : event.key === 'ArrowLeft' ? (index + cores.length - 1) % cores.length : event.key === 'Home' ? 0 : event.key === 'End' ? cores.length - 1 : null;
+                            if (next !== null) { event.preventDefault(); selectCore(next); document.getElementById('core-report-tab-' + next)?.focus(); }
+                        }}>
+                            {core.coreType || 'Core'} Test{cores.filter((item: any) => item.coreType === core.coreType).length > 1 ? ' ' + (cores.slice(0, index + 1).filter((item: any) => item.coreType === core.coreType).length) : ''}
+                        </button>
+                    ))}
                 </div>
-
-                {/* Actual Report Component */}
-                <Card className="p-0 overflow-hidden shadow-xl border-none print:shadow-none print:border-none print:p-0 bg-white">
-                    <PrintableCoreReport order={unifiedReport} coreData={selectedCore} />
-                </Card>
+                {coreIssues.length > 0 && <div role="alert" className="report-detail-warning no-print">
+                    <p>Some saved report values are missing or inconsistent. You can still print this report as shown for review.</p>
+                    <ul>{coreIssues.map(issue => <li key={issue}>{issue}</li>)}</ul>
+                </div>}
+                {selectedReplacements.length > 0 && <div className="report-detail-warning no-print" role="note" aria-label="Recorded core replacements">
+                    <p>This current report includes recorded core replacements. The original Core Testing snapshot is retained.</p>
+                    <ul>{selectedReplacements.map((item: any) => <li key={item.uniqueId + item.oldCoreId + item.newCoreId}>{item.coreType}: {item.oldCoreId} replaced by {item.newCoreId} ({item.uniqueId}).</li>)}</ul>
+                    <label className="report-replacement-layout">Replacement row placement
+                        <select aria-label="Replacement row placement" value={replacementPlacement} onChange={event => {
+                            const placement = event.target.value as 'append' | 'separate';
+                            const next = coreReportLayout(unifiedReport, placement).groups;
+                            setReplacementPlacement(placement);
+                            selectCore(Math.max(0, next.findIndex((core: any) => core.coreType === selectedCore?.coreType)));
+                        }}>
+                            <option value="append">Append to next empty row; new page when full</option>
+                            <option value="separate">Keep replacement cores on separate sheets</option>
+                        </select>
+                    </label>
+                    {replacementPlacement === 'append' && selectedSeparateIds.length > 0 && <p>{selectedSeparateIds.join(', ')} remain on separate sheets because their test specifications or tester differ or are incomplete.</p>}
+                </div>}
+                <div role="tabpanel" id="core-report-panel" aria-labelledby={'core-report-tab-' + selectedCoreIndex} className="report-detail-content">
+                    <div ref={printRef}><PrintableCoreReport key={selectedCoreIndex} order={unifiedReport} coreData={selectedCore} /></div>
+                </div>
             </div>
         );
     };
@@ -218,7 +216,7 @@ export function AdminReportViewPage() {
         
         if (!heatingRecord) {
             return (
-                <div className="p-12 text-center text-gray-500 bg-white rounded-lg shadow-sm border border-dashed border-gray-300">
+                <div role="alert" className="p-12 text-center text-gray-500 bg-white rounded-lg shadow-sm border border-dashed border-gray-300">
                     <Database className="w-12 h-12 text-gray-200 mx-auto mb-4" />
                     <h3 className="text-lg font-semibold text-gray-800 mb-1">Heating Test Not Available</h3>
                     <p>No heating process data found for this transformer.</p>
@@ -366,23 +364,21 @@ export function AdminReportViewPage() {
     };
 
     const renderContent = () => {
-        const currentTransformer = reportData || transformer;
+        const currentTransformer = transformer;
         
         switch (testType) {
             // ref={printRef} lives on each case's innermost content element.
             // For 'pt', PTFinalPrintableReport manages the ref internally (same as PTTestingReport).
             case 'core':
                 return (
-                    <div ref={printRef} className="max-w-[850px] mx-auto mt-6 print:mt-0 print:max-w-none">
-                        {renderCoreReport()}
-                    </div>
+                    <>{renderCoreReport()}</>
                 );
             case 'secondary':
             case 'primary':
             case 'final':
                 return (
-                    <div className="w-full overflow-x-auto bg-gray-50 py-4 flex justify-start md:justify-center no-print-scroll print:p-0 print:bg-white">
-                        <div ref={printRef} className="max-w-[1000px] mx-auto mt-6 print:mt-0 print:max-w-none" id="secondary-printable-report">
+                    <div className="report-detail-layout">
+                        <div ref={printRef} className="report-detail-stage">
                             <SecondaryReportView
                                 transformer={currentTransformer}
                                 stage={testType as 'secondary' | 'primary' | 'final'}
@@ -429,7 +425,8 @@ export function AdminReportViewPage() {
                         <ArrowLeft className="w-5 h-5" />
                         Error Loading Report
                     </h2>
-                    <p className="text-gray-700 border-l-4 border-red-500 pl-4 mb-6">{error || "Report context is missing."}</p>
+                    <p role="alert" className="text-gray-700 border-l-4 border-red-500 pl-4 mb-6">{error || "Report context is missing."}</p>
+                    <Button className="w-full mb-4" onClick={() => void fetchData()}>Retry</Button>
                     <Button className="w-full" variant="outline" onClick={handleBack}>
                         Go Back
                     </Button>
@@ -439,10 +436,10 @@ export function AdminReportViewPage() {
     }
 
     return (
-        <div className="h-screen flex flex-col overflow-hidden bg-gray-50 print:h-auto print:block print:overflow-visible print:bg-white">
+        <div className="report-detail-page">
             {/* Top Toolbar (Matches screenshots exactly) */}
-            <header className="bg-white border-b border-gray-200 flex-none shadow-sm no-print print:hidden">
-                <div className="max-w-[1400px] mx-auto px-6 h-16 flex items-center justify-between">
+            <header className="report-detail-header no-print">
+                <div className="report-detail-toolbar">
                     <div className="flex items-center gap-4">
                         <Button 
                             variant="ghost" 
@@ -457,6 +454,7 @@ export function AdminReportViewPage() {
                         <h1 className="text-lg font-semibold text-gray-900 tracking-tight">
                             Detailed Reports: {transformer.jobId || (order || transformer.orderId)?.jobId || 'N/A'}
                         </h1>
+                        <p className="report-detail-context">{transformer.uniqueId} / {stageLabels[testType]}</p>
                     </div>
                     
                     <div className="flex items-center gap-3">
@@ -464,22 +462,25 @@ export function AdminReportViewPage() {
                             variant="default" 
                             size="sm"
                             className="bg-[#003a70] hover:bg-[#002850] text-white gap-2 font-medium"
-                            onClick={handlePrint}
+                            disabled={!canPrint || printing}
+                            onClick={() => handlePrint()}
                         >
                             <Printer className="w-4 h-4" />
-                            Download PDF
+                            {printing ? 'Preparing PDF...' : 'Download PDF'}
                         </Button>
                     </div>
                 </div>
             </header>
 
+            {printError && <p role="alert" className="report-detail-warning no-print">{printError}</p>}
+            {contentIssue && <p role="alert" className="report-detail-warning no-print">{contentIssue}</p>}
             {/* Main Report Container */}
-            <main className="flex-1 overflow-y-auto min-h-0 bg-gray-50 print:overflow-visible print:bg-white">
-                <div className="container mx-auto px-4 py-8 max-w-[1200px] print:max-w-none print:px-0 print:py-0">
+            <main className="report-detail-main">
+                <div className="report-detail-inner">
                     {/* No ref={printRef} here — each report case places its own ref on the
                         correct innermost element. For PT, PTFinalPrintableReport manages
                         the ref internally, identical to PTTestingReport's architecture. */}
-                    <div id="printable-report" className="animate-in fade-in duration-500">
+                    <div id="printable-report" className="report-detail-layout">
                         {renderContent()}
                     </div>
                 </div>

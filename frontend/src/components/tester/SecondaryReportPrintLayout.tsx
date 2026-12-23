@@ -21,7 +21,7 @@ export const getStageBannerTitle = (stage: ReportStage) => {
   return 'METERING & PROTECTION CORE TEST REPORT';
 };
 
-export const formatReportDate = (value?: string | Date) => formatDate(value || new Date());
+export const formatReportDate = (value?: string | Date) => value ? formatDate(value) : 'Not recorded';
 
 export function ReportHeader({
   stage,

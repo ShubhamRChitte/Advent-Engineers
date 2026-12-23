@@ -40,6 +40,10 @@ export function AfterPrimaryOrdersList({ onStartTesting }: AfterPrimaryOrdersLis
 
   useEffect(() => {
     fetchOrders();
+    const refresh = () => { if (document.visibilityState === 'visible') void fetchOrders(); };
+    const interval = setInterval(refresh, 30000);
+    window.addEventListener('focus', refresh);
+    return () => { clearInterval(interval); window.removeEventListener('focus', refresh); };
   }, [selectedStatus]);
 
   const fetchOrders = async () => {

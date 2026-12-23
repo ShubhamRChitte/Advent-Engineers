@@ -4,6 +4,7 @@ const router = express.Router();
 const { OrderModel } = require('../models/OrderModel');
 
 const { isAuthenticated } = require('../middlewares/authMiddleware');
+const { readyVendor, sourceIssues, scalarSpecification } = require('../utils/coreReportSnapshot');
 
 // PUT /api/core-tests/approve/:orderId
 // Granular Approval: Updates only the transformers assigned to the current user
@@ -122,7 +123,7 @@ async function approveCoreOrder(req, res) {
                         if (!tableData.some(row => row.internalCoreNo === core.coreId)) {
                             tableData.push({
                                 date: formatDate(core.testedAt || core.createdAt),
-                                vendorCoreNo: core.testResults?.vendorCoreNo || core.batchId || '',
+                                vendorCoreNo: readyVendor(core),
                                 internalCoreNo: core.coreId,
                                 measuredMa: core.testResults?.measuredMa || [],
                                 result: core.testResults?.result || 'P'
@@ -135,7 +136,7 @@ async function approveCoreOrder(req, res) {
                         coreType: 'Metering',
                         testSetup: test.testSetup || {},
                         testLimits: test.testLimits || {},
-                        testedBy: test.testedBy || (readyMetering[0] ? (readyMetering[0].testedBy || readyMetering[0].testResults?.testedBy) : 'Pre-Tested'),
+                        testedBy: test.testedBy || (readyMetering[0] ? (readyMetering[0].testedBy || readyMetering[0].testResults?.testedBy) : 'Not recorded'),
                         tableData
                     });
                 });
@@ -146,7 +147,7 @@ async function approveCoreOrder(req, res) {
 
                 const tableData = readyMetering.map(core => ({
                     date: formatDate(core.testedAt || core.createdAt),
-                    vendorCoreNo: core.testResults?.vendorCoreNo || core.batchId || '',
+                    vendorCoreNo: readyVendor(core),
                     internalCoreNo: core.coreId,
                     measuredMa: core.testResults?.measuredMa || [],
                     result: core.testResults?.result || 'P'
@@ -155,14 +156,14 @@ async function approveCoreOrder(req, res) {
                     coreName: 'Metering',
                     coreType: 'Metering',
                     testSetup: {
-                        coreSizeMm: batch?.testSetup?.coreSizeMm || firstReady.testSetup?.coreSizeMm || { id: '', od: '', height: '' },
-                        turnsUsed: batch?.testSetup?.turnsUsed || firstReady.testSetup?.turnsUsed || firstReady.specifications?.turns || '',
-                        areaSqCm: batch?.testSetup?.areaSqCm || firstReady.testSetup?.areaSqCm || '',
-                        mmp: batch?.testSetup?.mmp || firstReady.testSetup?.mmp || '',
-                        coreMaterial: batch?.testSetup?.coreMaterial || firstReady.testSetup?.coreMaterial || ''
+                        coreSizeMm: firstReady.testSetup?.coreSizeMm || batch?.testSetup?.coreSizeMm || { id: '', od: '', height: '' },
+                        turnsUsed: firstReady.testSetup?.turnsUsed ?? batch?.testSetup?.turnsUsed ?? firstReady.specifications?.turns ?? '',
+                        areaSqCm: firstReady.testSetup?.areaSqCm ?? batch?.testSetup?.areaSqCm ?? '',
+                        mmp: firstReady.testSetup?.mmp ?? batch?.testSetup?.mmp ?? '',
+                        coreMaterial: firstReady.testSetup?.coreMaterial ?? batch?.testSetup?.coreMaterial ?? ''
                     },
                     testLimits: batch?.testLimits || firstReady.testLimits || { bsatGauss: [], setMilliVolt: [], leLimitMa: [] },
-                    testedBy: firstReady.testedBy || firstReady.testResults?.testedBy || 'Pre-Tested',
+                    testedBy: firstReady.testedBy || firstReady.testResults?.testedBy || 'Not recorded',
                     tableData
                 });
             }
@@ -183,9 +184,9 @@ async function approveCoreOrder(req, res) {
                         if (!tableData.some(row => row.internalCoreNo === core.coreId)) {
                             tableData.push({
                                 date: formatDate(core.testedAt || core.createdAt),
-                                vendorCoreNo: core.testResults?.vendorCoreNo || core.batchId || '',
+                                vendorCoreNo: readyVendor(core),
                                 internalCoreNo: core.coreId,
-                                value: core.testResults?.value || core.testResults?.singleValue || core.testResults?.measuredMa?.[0] || '',
+                                value: core.testResults?.value ?? core.testResults?.singleValue ?? core.testResults?.measuredMa?.[0] ?? '',
                                 result: core.testResults?.result || 'P'
                             });
                         }
@@ -196,7 +197,7 @@ async function approveCoreOrder(req, res) {
                         coreType: 'PS',
                         testSetup: test.testSetup || {},
                         testSpecification: test.testSpecification || {},
-                        testedBy: test.testedBy || (readyPs[0] ? (readyPs[0].testedBy || readyPs[0].testResults?.testedBy) : 'Pre-Tested'),
+                        testedBy: test.testedBy || (readyPs[0] ? (readyPs[0].testedBy || readyPs[0].testResults?.testedBy) : 'Not recorded'),
                         tableData
                     });
                 });
@@ -207,23 +208,23 @@ async function approveCoreOrder(req, res) {
 
                 const tableData = readyPs.map(core => ({
                     date: formatDate(core.testedAt || core.createdAt),
-                    vendorCoreNo: core.testResults?.vendorCoreNo || core.batchId || '',
+                    vendorCoreNo: readyVendor(core),
                     internalCoreNo: core.coreId,
-                    value: core.testResults?.value || core.testResults?.singleValue || core.testResults?.measuredMa?.[0] || '',
+                    value: core.testResults?.value ?? core.testResults?.singleValue ?? core.testResults?.measuredMa?.[0] ?? '',
                     result: core.testResults?.result || 'P'
                 }));
                 allCores.push({
                     coreName: 'PS',
                     coreType: 'PS',
                     testSetup: {
-                        coreSizeMm: batch?.testSetup?.coreSizeMm || firstReady.testSetup?.coreSizeMm || { id: '', od: '', height: '' },
-                        turnsUsed: batch?.testSetup?.turnsUsed || firstReady.testSetup?.turnsUsed || firstReady.specifications?.turns || '',
-                        areaSqCm: batch?.testSetup?.areaSqCm || firstReady.testSetup?.areaSqCm || '',
-                        mmp: batch?.testSetup?.mmp || firstReady.testSetup?.mmp || '',
-                        coreMaterial: batch?.testSetup?.coreMaterial || firstReady.testSetup?.coreMaterial || ''
+                        coreSizeMm: firstReady.testSetup?.coreSizeMm || batch?.testSetup?.coreSizeMm || { id: '', od: '', height: '' },
+                        turnsUsed: firstReady.testSetup?.turnsUsed ?? batch?.testSetup?.turnsUsed ?? firstReady.specifications?.turns ?? '',
+                        areaSqCm: firstReady.testSetup?.areaSqCm ?? batch?.testSetup?.areaSqCm ?? '',
+                        mmp: firstReady.testSetup?.mmp ?? batch?.testSetup?.mmp ?? '',
+                        coreMaterial: firstReady.testSetup?.coreMaterial ?? batch?.testSetup?.coreMaterial ?? ''
                     },
-                    testSpecification: batch?.testLimits || batch?.testSpecification || firstReady.testLimits || firstReady.testSpecification || { fluxTesla: '', voltageV: '', iexLimitMa: '' },
-                    testedBy: firstReady.testedBy || firstReady.testResults?.testedBy || 'Pre-Tested',
+                    testSpecification: scalarSpecification(firstReady.testSpecification, firstReady.testLimits, batch?.testSpecification, batch?.testLimits),
+                    testedBy: firstReady.testedBy || firstReady.testResults?.testedBy || 'Not recorded',
                     tableData
                 });
             }
@@ -244,9 +245,9 @@ async function approveCoreOrder(req, res) {
                         if (!tableData.some(row => row.internalCoreNo === core.coreId)) {
                             tableData.push({
                                 date: formatDate(core.testedAt || core.createdAt),
-                                vendorCoreNo: core.testResults?.vendorCoreNo || core.batchId || '',
+                                vendorCoreNo: readyVendor(core),
                                 internalCoreNo: core.coreId,
-                                value: core.testResults?.value || core.testResults?.singleValue || core.testResults?.measuredMa?.[0] || '',
+                                value: core.testResults?.value ?? core.testResults?.singleValue ?? core.testResults?.measuredMa?.[0] ?? '',
                                 result: core.testResults?.result || 'P'
                             });
                         }
@@ -257,7 +258,7 @@ async function approveCoreOrder(req, res) {
                         coreType: 'Protection',
                         testSetup: test.testSetup || {},
                         testSpecification: test.testSpecification || {},
-                        testedBy: test.testedBy || (readyProtection[0] ? (readyProtection[0].testedBy || readyProtection[0].testResults?.testedBy) : 'Pre-Tested'),
+                        testedBy: test.testedBy || (readyProtection[0] ? (readyProtection[0].testedBy || readyProtection[0].testResults?.testedBy) : 'Not recorded'),
                         tableData
                     });
                 });
@@ -268,23 +269,23 @@ async function approveCoreOrder(req, res) {
 
                 const tableData = readyProtection.map(core => ({
                     date: formatDate(core.testedAt || core.createdAt),
-                    vendorCoreNo: core.testResults?.vendorCoreNo || core.batchId || '',
+                    vendorCoreNo: readyVendor(core),
                     internalCoreNo: core.coreId,
-                    value: core.testResults?.value || core.testResults?.singleValue || core.testResults?.measuredMa?.[0] || '',
+                    value: core.testResults?.value ?? core.testResults?.singleValue ?? core.testResults?.measuredMa?.[0] ?? '',
                     result: core.testResults?.result || 'P'
                 }));
                 allCores.push({
                     coreName: 'Protection',
                     coreType: 'Protection',
                     testSetup: {
-                        coreSizeMm: batch?.testSetup?.coreSizeMm || firstReady.testSetup?.coreSizeMm || { id: '', od: '', height: '' },
-                        turnsUsed: batch?.testSetup?.turnsUsed || firstReady.testSetup?.turnsUsed || firstReady.specifications?.turns || '',
-                        areaSqCm: batch?.testSetup?.areaSqCm || firstReady.testSetup?.areaSqCm || '',
-                        mmp: batch?.testSetup?.mmp || firstReady.testSetup?.mmp || '',
-                        coreMaterial: batch?.testSetup?.coreMaterial || firstReady.testSetup?.coreMaterial || ''
+                        coreSizeMm: firstReady.testSetup?.coreSizeMm || batch?.testSetup?.coreSizeMm || { id: '', od: '', height: '' },
+                        turnsUsed: firstReady.testSetup?.turnsUsed ?? batch?.testSetup?.turnsUsed ?? firstReady.specifications?.turns ?? '',
+                        areaSqCm: firstReady.testSetup?.areaSqCm ?? batch?.testSetup?.areaSqCm ?? '',
+                        mmp: firstReady.testSetup?.mmp ?? batch?.testSetup?.mmp ?? '',
+                        coreMaterial: firstReady.testSetup?.coreMaterial ?? batch?.testSetup?.coreMaterial ?? ''
                     },
-                    testSpecification: batch?.testLimits || batch?.testSpecification || firstReady.testLimits || firstReady.testSpecification || { fluxTesla: '', voltageV: '', iexLimitMa: '' },
-                    testedBy: firstReady.testedBy || firstReady.testResults?.testedBy || 'Pre-Tested',
+                    testSpecification: scalarSpecification(firstReady.testSpecification, firstReady.testLimits, batch?.testSpecification, batch?.testLimits),
+                    testedBy: firstReady.testedBy || firstReady.testResults?.testedBy || 'Not recorded',
                     tableData
                 });
             }
@@ -551,109 +552,49 @@ router.get('/approved-ids/:orderId', isAuthenticated, async (req, res) => {
 // Fetch a specific order report by jobId
 router.get('/report/:jobId', isAuthenticated, async (req, res) => {
     try {
-        const { jobId } = req.params;
-        const order = await OrderModel.findOne({ jobId });
+        const order = await OrderModel.findOne({ jobId: req.params.jobId }).lean();
+        if (!order) return res.status(404).json({ error: 'Order not found' });
 
-        if (!order) {
-            return res.status(404).json({ error: "Order not found" });
-        }
-
-        if (order && Array.isArray(order.reportData) && order.reportData.length > 0) {
-            let modified = false;
-            const updatedReportData = [...order.reportData];
-
-            for (let idx = 0; idx < updatedReportData.length; idx++) {
-                const core = updatedReportData[idx];
-                const ReadyTransformerModel = require('../models/ReadyTransformerModel');
-                const { PreTestBatchModel } = require('../models/PreTestBatchModel');
-
-                if (core.coreType === 'Metering') {
-                    // Heal Limits if missing
-                    if (!core.testLimits || !core.testLimits.bsatGauss || core.testLimits.bsatGauss.length === 0) {
-                        let readyCore = null;
-                        for (const row of (core.tableData || [])) {
-                            if (row.internalCoreNo) {
-                                readyCore = await ReadyTransformerModel.findOne({ coreId: row.internalCoreNo }).lean();
-                                if (readyCore) break;
-                            }
-                        }
-                        if (readyCore) {
-                            const batch = await PreTestBatchModel.findOne({ batchId: readyCore.batchId }).lean();
-                            if (batch && batch.testLimits) {
-                                core.testLimits = batch.testLimits;
-                                core.testSetup = {
-                                    coreSizeMm: batch.testSetup?.coreSizeMm || core.testSetup?.coreSizeMm || { id: '', od: '', height: '' },
-                                    turnsUsed: batch.testSetup?.turnsUsed || core.testSetup?.turnsUsed || '',
-                                    areaSqCm: batch.testSetup?.areaSqCm || core.testSetup?.areaSqCm || '',
-                                    mmp: batch.testSetup?.mmp || core.testSetup?.mmp || '',
-                                    coreMaterial: batch.testSetup?.coreMaterial || core.testSetup?.coreMaterial || ''
-                                };
-                                modified = true;
-                            }
-                        }
-                    }
-
-                    // Heal row-level measuredMa if missing or empty
-                    for (const row of (core.tableData || [])) {
-                        if (row.internalCoreNo && (!row.measuredMa || row.measuredMa.length === 0)) {
-                            const readyCore = await ReadyTransformerModel.findOne({ coreId: row.internalCoreNo }).lean();
-                            if (readyCore && readyCore.testResults) {
-                                row.measuredMa = readyCore.testResults.measuredMa || [];
-                                modified = true;
-                            }
-                        }
-                    }
-
-                } else if (core.coreType === 'PS' || core.coreType === 'Protection') {
-                    // Heal Specification if missing
-                    if (!core.testSpecification || !core.testSpecification.fluxTesla) {
-                        let readyCore = null;
-                        for (const row of (core.tableData || [])) {
-                            if (row.internalCoreNo) {
-                                readyCore = await ReadyTransformerModel.findOne({ coreId: row.internalCoreNo }).lean();
-                                if (readyCore) break;
-                            }
-                        }
-                        if (readyCore) {
-                            const batch = await PreTestBatchModel.findOne({ batchId: readyCore.batchId }).lean();
-                            if (batch && batch.testLimits) {
-                                core.testSpecification = batch.testLimits || batch.testSpecification || { fluxTesla: '', voltageV: '', iexLimitMa: '' };
-                                core.testSetup = {
-                                    coreSizeMm: batch.testSetup?.coreSizeMm || core.testSetup?.coreSizeMm || { id: '', od: '', height: '' },
-                                    turnsUsed: batch.testSetup?.turnsUsed || core.testSetup?.turnsUsed || '',
-                                    areaSqCm: batch.testSetup?.areaSqCm || core.testSetup?.areaSqCm || '',
-                                    mmp: batch.testSetup?.mmp || core.testSetup?.mmp || '',
-                                    coreMaterial: batch.testSetup?.coreMaterial || core.testSetup?.coreMaterial || ''
-                                };
-                                modified = true;
-                            }
-                        }
-                    }
-
-                    // Heal row-level value if missing, empty, or '-'
-                    for (const row of (core.tableData || [])) {
-                        if (row.internalCoreNo && (!row.value || row.value === '-' || row.value === '')) {
-                            const readyCore = await ReadyTransformerModel.findOne({ coreId: row.internalCoreNo }).lean();
-                            if (readyCore && readyCore.testResults) {
-                                row.value = String(readyCore.testResults.value || readyCore.testResults.singleValue || readyCore.testResults.measuredMa?.[0] || '-');
-                                modified = true;
-                            }
-                        }
-                    }
-                }
+        await require('../utils/currentCoreReport').currentCoreReport(order);
+        // Recover legacy gaps only from the tested core snapshot for this order.
+        // Viewing a report must never rewrite the approved report or its readings.
+        const groups = Array.isArray(order.reportData) ? order.reportData : [];
+        const ids = groups.flatMap(core => (core.tableData || []).map(row => row.internalCoreNo)).filter(Boolean);
+        const ready = ids.length ? await require('../models/ReadyTransformerModel').find({ coreId: { $in: ids }, linkedOrderId: order._id }).lean() : [];
+        const byId = new Map(ready.map(core => [core.coreId, core]));
+        const present = value => value !== undefined && value !== null && value !== '' && value !== '-' && (!Array.isArray(value) || value.length > 0);
+        const fill = (saved = {}, snapshot = {}) => {
+            const result = { ...saved };
+            for (const [key, value] of Object.entries(snapshot)) if (!present(result[key])) result[key] = value;
+            return result;
+        };
+        for (const group of groups) {
+            group.integrityIssues = group.integrityIssues || [];
+            const rows = Array.isArray(group.tableData) ? group.tableData : [];
+            const snapshots = rows.map(row => {
+                const snapshot = byId.get(row.internalCoreNo);
+                return snapshot?.coreType === group.coreType ? snapshot : null;
+            });
+            const first = snapshots[0];
+            // A single sheet cannot borrow one batch's specifications for different batches.
+            if (first && snapshots.every(snapshot => snapshot && JSON.stringify(snapshot.testSetup) === JSON.stringify(first.testSetup) && JSON.stringify(snapshot.testLimits) === JSON.stringify(first.testLimits))) {
+                group.testSetup = fill(group.testSetup, first.testSetup);
+                group.testSetup.coreSizeMm = fill(group.testSetup.coreSizeMm, first.testSetup?.coreSizeMm);
+                if (group.coreType === 'Metering') group.testLimits = fill(group.testLimits, first.testLimits);
+                else group.testSpecification = fill(group.testSpecification, first.testLimits);
             }
-
-            if (modified) {
-                await OrderModel.findByIdAndUpdate(order._id, { $set: { reportData: updatedReportData } });
-                const updatedOrder = await OrderModel.findById(order._id).lean();
-                return res.status(200).json(await reportWithTesterNames(updatedOrder));
-            }
+            rows.forEach((row, index) => {
+                const readings = snapshots[index]?.testResults;
+                if (!readings) return;
+                if (group.coreType === 'Metering' && (!Array.isArray(row.measuredMa) || row.measuredMa.length === 0)) row.measuredMa = readings.measuredMa || [];
+                if (group.coreType !== 'Metering' && !present(row.value)) row.value = readings.value ?? readings.singleValue ?? readings.measuredMa?.[0] ?? '';
+                group.integrityIssues.push(...sourceIssues(group, row, snapshots[index]));
+            });
         }
-
         res.status(200).json(await reportWithTesterNames(order));
     } catch (err) {
-        console.error("Error fetching report:", err);
-        res.status(500).json({ error: err.message });
+        console.error('Error fetching report:', err);
+        res.status(500).json({ error: 'Unable to load the saved core report.' });
     }
 });
 

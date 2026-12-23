@@ -90,6 +90,9 @@ router.get("/assigneed_orders", isAuthenticated, async (req, res) => {
     // Admin/Management Bypass
     const adminDepartments = ["Management", "Office", "Admin"];
     const isAdminUser = user.designation === "Admin" || userDepts.some(d => adminDepartments.includes(d));
+    if (['secondary', 'primary'].includes(stageKey)) {
+      return res.json(await require('../utils/secondaryHandoff').stageQueue(user, stageKey, req.query.type));
+    }
     if (isAdminUser) {
       const query = req.query.stage ? { currentStage: req.query.stage } : { currentStage: "core" };
       if (req.query.type === 'active') {
@@ -125,9 +128,8 @@ router.get("/assigneed_orders", isAuthenticated, async (req, res) => {
     // Also Ensure currentStage matches the user's department/role stage
     // Note: We use the TransformerModel directly now.
     // MODIFIED: Allow UNASSIGNED transformers (null, empty, or missing) to be seen by everyone in that stage
-    const stageFilter = stageKey === 'primary' ? { $in: ['secondary', 'primary'] } : stageKey;
     const activeAssignmentQuery = {
-      currentStage: stageFilter,
+      currentStage: stageKey,
       $or: [
         { [assignmentField]: { $in: namesToCheck } },
         { [assignmentField]: { $exists: false } },

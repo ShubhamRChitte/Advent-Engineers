@@ -341,6 +341,8 @@ export function TesterNotifications({ userRole, onViewOrder, setActiveView }: Te
     };
 
     fetchNotifications();
+    window.addEventListener('notifications-updated', fetchNotifications);
+    return () => window.removeEventListener('notifications-updated', fetchNotifications);
   }, []);
 
   const unreadCount = notifications.filter(n => !n.isRead).length;

@@ -33,29 +33,37 @@ export function SecondaryOrdersList({ onStartTesting, refreshTrigger = 0 }: Seco
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [retryTrigger, setRetryTrigger] = useState(0);
   const [searchQuery, setSearchQuery] = useRouteState("queue-search", "", {replace: true});
   const [selectedStatus, setSelectedStatus] = useRouteState<string>("queue-status", "all", {replace: true});
 
   useEffect(() => {
-    fetchOrders();
-  }, [refreshTrigger, selectedStatus]);
-
-  const fetchOrders = async () => {
-    setLoading(true); setError("");
-    try {
-      // The backend /assigneed_orders route automatically filters by the user's role (secondary)
-      // and finding orders in the 'secondary' stage.
-      const response = await axios.get(`/assigneed_orders?type=${selectedStatus === "completed" ? "history" : "active"}&stage=secondary`, {
-        withCredentials: true
-      });
-      setOrders(response.data);
-    } catch (err) {
-      setError("Unable to load assigned orders.");
-      console.error("API ERROR:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
+    let disposed = false;
+    let latestRequest = 0;
+    const load = async (background = false) => {
+      const request = ++latestRequest;
+      if (!background) { setLoading(true); setError(''); }
+      try {
+        const response = await axios.get(`/assigneed_orders?type=${selectedStatus === 'completed' ? 'history' : 'active'}&stage=secondary`, {withCredentials: true});
+        if (!disposed && request === latestRequest) { setOrders(response.data); setError(''); }
+      } catch (err) {
+        if (!disposed && request === latestRequest && !background) setError('Unable to load assigned orders.');
+      } finally {
+        if (!disposed && request === latestRequest) setLoading(false);
+      }
+    };
+    void load();
+    const refresh = () => { if (document.visibilityState === 'visible') void load(true); };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    const timer = window.setInterval(refresh, 30000);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [refreshTrigger, selectedStatus, retryTrigger]);
 
   const filteredOrders = orders.filter((order) => {
     const q = searchQuery.toLowerCase().trim();
@@ -86,7 +94,7 @@ export function SecondaryOrdersList({ onStartTesting, refreshTrigger = 0 }: Seco
     completed: orders.filter(order => queueStatus(order.status) === 'completed').length
   };
 
-  if (error) return <LoadState error={error} onRetry={fetchOrders} subject="assigned orders" />;
+  if (error) return <LoadState error={error} onRetry={() => setRetryTrigger(value => value + 1)} subject="assigned orders" />;
   if (loading) {
     return <div className="p-8 text-center text-gray-500">Loading secondary orders...</div>;
   }

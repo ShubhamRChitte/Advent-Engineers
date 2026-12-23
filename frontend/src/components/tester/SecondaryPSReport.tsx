@@ -1,5 +1,7 @@
+import { findReportRatio } from '../../utils/reportValues';
 import { LoadState } from '../common/LoadState';
 import { useSaveBeforeLeave } from '../../utils/useSaveBeforeLeave';
+import { canLeave } from '../../utils/useRouteState';
 import { ResponsiveReport } from '../common/ResponsiveReport';
 import { formatVoltage } from '@/utils/formatVoltage';
 import { machineRatioIndex } from '@/utils/machineReadings';
@@ -618,8 +620,9 @@ interface SecondaryPSReportProps {
   isFailedCore?: boolean;
   retestHistory?: any[];
   isUnified?: boolean;
-  onNext?: (() => void) | undefined;
-  onPrev?: (() => void) | undefined;
+  onNext?: (savedCoreId?: string) => void | Promise<void>;
+  onPrev?: (savedCoreId?: string) => void | Promise<void>;
+  onCoreChange?: (coreId: string) => void;
 }
 
 export function SecondaryPSReport({ 
@@ -645,10 +648,12 @@ export function SecondaryPSReport({
   retestHistory,
   isUnified = false,
   onNext,
-  onPrev
+  onPrev,
+  onCoreChange
 }: SecondaryPSReportProps) {
   const printRef = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState(false);
+  const saveInProgress = useRef(false);
   const [loadingResults, setLoadingResults] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [reload, setReload] = useState(0);
@@ -737,6 +742,7 @@ export function SecondaryPSReport({
       const id = String(res.internalCoreNo || res.coreId || '').trim();
       const target = String(targetId || '').trim();
       if (!id || !target) return false;
+      if (readOnly) return id === target;
       if (id === target || id.endsWith(target) || target.endsWith(id)) return true;
       if (coreNumber) {
         const suffix = `-${String(coreNumber).padStart(3, '0')}`;
@@ -752,8 +758,8 @@ export function SecondaryPSReport({
 
     if (myResults.length > 0) {
         return initial.map((row: PSRow, index: number) => {
-          let savedRow = myResults.find((r: any) => r.ratioValue === row.ratioValue);
-          if (!savedRow && myResults[index]) {
+          let savedRow = findReportRatio<any>(myResults, row.ratioValue, dynamicRatios.length === 1);
+          if (!savedRow && !readOnly && myResults[index]) {
             savedRow = myResults[index];
           }
           if (!savedRow && dynamicRatios.length === 1) {
@@ -765,7 +771,7 @@ export function SecondaryPSReport({
               turnRatioError: savedRow.turnRatioError,
               resistance: savedRow.resistance,
               vk: savedRow.vk,
-              vkVal: savedRow.vkVal || (savedRow.vk && !isNaN(parseFloat(savedRow.vk)) ? (parseFloat(savedRow.vk) * 1.1).toFixed(2) : ''),
+              vkVal: savedRow.vkVal ?? (savedRow.vk && !isNaN(parseFloat(savedRow.vk)) ? (parseFloat(savedRow.vk) * 1.1).toFixed(2) : ''),
               iexVk: savedRow.iexVk,
               iex11Vk: savedRow.iex11Vk
             };
@@ -918,7 +924,7 @@ export function SecondaryPSReport({
     const fetchLatestData = async () => {
       setLoadError(false);
       setLoadingResults(true);
-      const targetCoreId = coreId || selectedCoreId;
+      const targetCoreId = selectedCoreId || coreId;
       try {
         const initialBlank = dynamicRatios.map((ratio: string) => ({
           ratioValue: ratio,
@@ -957,7 +963,7 @@ export function SecondaryPSReport({
                     turnRatioError: savedRow.turnRatioError,
                     resistance: savedRow.resistance,
                     vk: savedRow.vk,
-                    vkVal: savedRow.vkVal || (savedRow.vk && !isNaN(parseFloat(savedRow.vk)) ? (parseFloat(savedRow.vk) * 1.1).toFixed(2) : ''),
+                    vkVal: savedRow.vkVal ?? (savedRow.vk && !isNaN(parseFloat(savedRow.vk)) ? (parseFloat(savedRow.vk) * 1.1).toFixed(2) : ''),
                     iexVk: savedRow.iexVk,
                     iex11Vk: savedRow.iex11Vk
                   };
@@ -974,7 +980,7 @@ export function SecondaryPSReport({
         const order = propOrder || (transformer as any).fullOrder || (transformer as any).orderId;
         const orderId = order?._id || order;
 
-        if (stage === 'secondary' && targetCoreId && targetCoreId.trim() !== '') {
+        if (!readOnly && stage === 'secondary' && targetCoreId && targetCoreId.trim() !== '') {
           try {
             const res = await axios.get(`/secondary-core-tests/ps/${targetCoreId}${orderId ? `?orderId=${orderId}` : ''}`, { withCredentials: true });
             if (isCancelled) return;
@@ -994,7 +1000,7 @@ export function SecondaryPSReport({
                         turnRatioError: savedRow.turnRatioError,
                         resistance: savedRow.resistance,
                         vk: savedRow.vk,
-                        vkVal: savedRow.vkVal || (savedRow.vk && !isNaN(parseFloat(savedRow.vk)) ? (parseFloat(savedRow.vk) * 1.1).toFixed(2) : ''),
+                        vkVal: savedRow.vkVal ?? (savedRow.vk && !isNaN(parseFloat(savedRow.vk)) ? (parseFloat(savedRow.vk) * 1.1).toFixed(2) : ''),
                         iexVk: savedRow.iexVk,
                         iex11Vk: savedRow.iex11Vk
                       };
@@ -1015,7 +1021,7 @@ export function SecondaryPSReport({
           }
         }
 
-        const res = await axios.get(`/transformers/${(transformer as any).uniqueId}`, { withCredentials: true });
+        const res = readOnly ? {data: {data: transformer}} : await axios.get(`/transformers/${(transformer as any).uniqueId}`, { withCredentials: true });
         if (isCancelled) return;
         const freshTransformer = res.data.data || res.data;
 
@@ -1043,6 +1049,7 @@ export function SecondaryPSReport({
           const id = String(res.internalCoreNo || res.coreId || '').trim();
           const target = String(targetId || '').trim();
           if (!id || !target) return false;
+          if (readOnly) return id === target;
           if (id === target || id.endsWith(target) || target.endsWith(id)) return true;
           if (coreNumber) {
             const suffix = `-${String(coreNumber).padStart(3, '0')}`;
@@ -1075,8 +1082,8 @@ export function SecondaryPSReport({
           setPsData((prevData: PSRow[]) => {
             const base = prevData.length > 0 ? prevData : initialBlank;
             return base.map((row: PSRow, index: number) => {
-              let savedRow = myResults.find((r: any) => r.ratioValue === row.ratioValue);
-              if (!savedRow && myResults[index]) {
+              let savedRow = findReportRatio<any>(myResults, row.ratioValue, dynamicRatios.length === 1);
+              if (!savedRow && !readOnly && myResults[index]) {
                 savedRow = myResults[index];
               }
               if (savedRow) {
@@ -1088,7 +1095,7 @@ export function SecondaryPSReport({
                   turnRatioError: savedRow.turnRatioError,
                   resistance: savedRow.resistance,
                   vk: savedRow.vk,
-                  vkVal: savedRow.vkVal || (savedRow.vk && !isNaN(parseFloat(savedRow.vk)) ? (parseFloat(savedRow.vk) * 1.1).toFixed(2) : ''),
+                  vkVal: savedRow.vkVal ?? (savedRow.vk && !isNaN(parseFloat(savedRow.vk)) ? (parseFloat(savedRow.vk) * 1.1).toFixed(2) : ''),
                   iexVk: savedRow.iexVk,
                   iex11Vk: savedRow.iex11Vk
                 };
@@ -1112,7 +1119,7 @@ export function SecondaryPSReport({
     return () => {
       isCancelled = true;
     };
-  }, [(transformer as any).uniqueId, selectedCoreId, coreId, failedStatus, isFailedCore, retestHistory, reload]);
+  }, [(transformer as any).uniqueId, selectedCoreId, coreId, stage, failedStatus, isFailedCore, retestHistory, reload]);
 
   const handleUpdate = (idx: number, field: keyof PSRow, val: string) => {
     if (readOnly) return;
@@ -1194,15 +1201,17 @@ export function SecondaryPSReport({
   };
 
   const markSaved = useSaveBeforeLeave(psData, () => handleDatabaseSave(false), !readOnly && !loadingResults && !loadError, saving);
-  const handleDatabaseSave = async (isApprove: boolean = false) => {
+  const handleDatabaseSave = async (isApprove: boolean = false, refreshAfterSave = true) => {
     if (readOnly) return true;
-    if (loadingResults) return false;
+    if (loadingResults || saveInProgress.current) return false;
+    if (!selectedCoreId.trim()) { toast.error('Select a core before saving.'); return false; }
+    saveInProgress.current = true;
     setSaving(true);
     console.log("handleDatabaseSave (PS): STARTED");
     try {
       // 1. Prepare the payload based on PSBlockSchema
       const payload = {
-        uniqueId: (transformer as any).uniqueId,
+        uniqueId: (transformer as any).isDummy ? selectedCoreId : (transformer as any).uniqueId,
         orderId: typeof (transformer as any).orderId === 'object' && (transformer as any).orderId ? ((transformer as any).orderId as any)._id : (transformer as any).orderId,
         tester: testerName, // Use prop directly
         coreId: selectedCoreId,
@@ -1272,23 +1281,24 @@ export function SecondaryPSReport({
       if (onCompleteTimer) await onCompleteTimer();
 
       console.log("handleDatabaseSave (PS): Response received", response);
-      if (onRefresh) onRefresh();
+      markSaved();
+      if (onRefresh && refreshAfterSave && (!isApprove || !onNext)) onRefresh();
 
       if (isApprove) {
         setSecondaryTestedCores(prev => [...new Set([...prev, selectedCoreId])]);
         toast.success("Secondary PS Core Approved successfully!");
-        if (onNext) onNext(); else onBack();
+        if (onNext) await onNext(selectedCoreId); else onBack();
       } else {
         toast.success("Secondary PS Test results saved successfully!");
       }
 
-      markSaved();
       return true;
     } catch (error: any) {
       console.error("handleDatabaseSave (PS): ERROR", error);
       toast.error(error.response?.data?.message || "Failed to save PS data to database.");
       return false;
     } finally {
+      saveInProgress.current = false;
       setSaving(false);
     }
   };
@@ -1583,8 +1593,8 @@ export function SecondaryPSReport({
                   variant="outline" 
                   size="sm" 
                   onClick={async () => {
-                    if (!readOnly && !await handleDatabaseSave(false)) return;
-                    onPrev();
+                    if (!readOnly && !await handleDatabaseSave(false, false)) return;
+                    await onPrev(selectedCoreId);
                   }}
                   disabled={saving || loadingResults || !onPrev}
                   className="gap-2 border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold disabled:opacity-50"
@@ -1639,8 +1649,8 @@ export function SecondaryPSReport({
                   variant="default" 
                   size="sm" 
                   onClick={async () => {
-                    if (!readOnly && !await handleDatabaseSave(false)) return;
-                    onNext();
+                    if (!readOnly && !await handleDatabaseSave(false, false)) return;
+                    await onNext(selectedCoreId);
                   }} 
                   disabled={saving || loadingResults}
                   className="gap-2 bg-[#003a70] hover:bg-[#002a50] text-white font-medium"
@@ -1694,6 +1704,8 @@ export function SecondaryPSReport({
                 <div className="relative flex-1">
                   <button
                     type="button"
+                    aria-label="Selected core ID"
+                    disabled={saving || loadingResults || stage === 'primary'}
                     onClick={() => setIsSelectOpen(!isSelectOpen)}
                     className="w-full p-2 text-xs font-bold rounded border border-gray-300 bg-white text-blue-800 text-left flex justify-between items-center focus:outline-none focus:ring-1 focus:ring-blue-500"
                   >
@@ -1745,8 +1757,9 @@ export function SecondaryPSReport({
                               <button
                                 key={id}
                                 type="button"
-                                onClick={() => {
-                                  setSelectedCoreId(id);
+                                onClick={async () => {
+                                  if (!await canLeave()) return;
+                                  if (onCoreChange) onCoreChange(id); else setSelectedCoreId(id);
                                   setIsSelectOpen(false);
                                   setSelectSearch('');
                                 }}

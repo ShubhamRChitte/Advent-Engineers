@@ -62,6 +62,7 @@ interface Transformer {
       metering_results?: any[];
       ps_results?: any[];
       protection_results?: any[];
+      coreAssignments?: Array<{coreNumber: number; coreType: string; coreId: string}>;
     };
   };
 }
@@ -86,9 +87,11 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
     protection: []
   });
   const [loading, setLoading] = useState(true);
+  const [handoff, setHandoff] = useState<any>(null);
+  const [finishing, setFinishing] = useState(false);
 
   // Testing Stepper State
-  const [activeTestMode, setActiveTestMode] = useState<{ coreType: 'metering' | 'ps' | 'protection'; index: number } | null>(null);
+  const [activeTestMode, setActiveTestMode] = useState<{ coreType: 'metering' | 'ps' | 'protection'; coreId: string } | null>(null);
 
   useEffect(() => {
     fetchData();
@@ -97,20 +100,22 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [transRes, stockRes, approvedRes, failedRes] = await Promise.all([
+      const [transRes, stockRes, approvedRes, failedRes, handoffRes] = await Promise.all([
         axios.get(`/orders/${order._id}/transformers`, { withCredentials: true }),
         axios.get(`/secondary-core-tests/ready-stock/${order._id}`, { withCredentials: true }),
         axios.get(`/core-tests/approved-ids/${order._id}`, { withCredentials: true }),
-        axios.get(`/failed-transformers?stage=SECONDARY_TESTING`, { withCredentials: true })
+        axios.get(`/failed-transformers?stage=SECONDARY_TESTING`, { withCredentials: true }),
+        axios.get(`/orders/${order._id}/secondary-handoff`)
       ]);
+      setHandoff(handoffRes.data.data);
 
-      if (approvedRes.data?.success) {
-        setApprovedIds({
+      if (!approvedRes.data?.success || !stockRes.data?.success) throw new Error('Core data is unavailable.');
+      const nextApprovedIds = {
           metering: approvedRes.data.metering || [],
           ps: approvedRes.data.ps || [],
           protection: approvedRes.data.protection || []
-        });
-      }
+      };
+      setApprovedIds(nextApprovedIds);
 
       const failedRecords = failedRes.data?.success ? failedRes.data.data : [];
       const activeFailedIds = new Set(
@@ -148,11 +153,12 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
         const meteringAssigned = coresList.some(c => c.coreType === 'metering') ? !!secTest.meteringCoreId : true;
         const psAssigned = coresList.some(c => c.coreType === 'ps') ? !!secTest.psCoreId : true;
         const protectionAssigned = coresList.some(c => c.coreType === 'protection') ? !!secTest.protectionCoreId : true;
+        const allAssigned = Array.isArray(secTest.coreAssignments) ? secTest.coreAssignments.length === coresList.length && secTest.coreAssignments.every((slot: any) => !!slot.coreId) : meteringAssigned && psAssigned && protectionAssigned;
 
         let status = 'pending';
         if (t.currentStage === 'primary' || t.currentStage === 'final' || t.currentStage === 'shipped') {
           status = 'completed';
-        } else if (meteringAssigned && psAssigned && protectionAssigned) {
+        } else if (allAssigned) {
           status = 'completed';
         } else if (secTest.meteringCoreId || secTest.psCoreId || secTest.protectionCoreId) {
           status = 'in-progress';
@@ -214,6 +220,7 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
         mappedTrans.filter(t => t.currentStage === 'secondary' && !activeFailedIds.has(t.uniqueId))
       );
       setReadyStock(stockRes.data);
+      return {approved: nextApprovedIds, stock: stockRes.data};
     } catch (err) {
       console.error("Failed to load data for workflow", err);
       toast.error("Failed to load transformers and core tests");
@@ -262,8 +269,8 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
     return r.status === 'Pass' || r.status === 'PASS' || r.status === 'Completed' || r.status === 'Approved';
   };
 
-  const getAllApprovedCoreIds = (type: 'metering' | 'ps' | 'protection') => {
-    const list = approvedIds[type] || [];
+  const getAllApprovedCoreIds = (type: 'metering' | 'ps' | 'protection', source = approvedIds) => {
+    const list = source[type] || [];
     const totalReq = type === 'metering' ? reqMetering : (type === 'ps' ? reqPs : reqProtection);
     
     let availableIds = list.filter(Boolean);
@@ -275,9 +282,9 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
     return availableIds;
   };
 
-  const getAvailableCoreIds = (type: 'metering' | 'ps' | 'protection') => {
-    const availableIds = getAllApprovedCoreIds(type);
-    const testedRecords = readyStock[type] || [];
+  const getAvailableCoreIds = (type: 'metering' | 'ps' | 'protection', data = {approved: approvedIds, stock: readyStock}) => {
+    const availableIds = getAllApprovedCoreIds(type, data.approved);
+    const testedRecords = data.stock[type] || [];
     const completedSet = new Set(
       testedRecords
         .filter((r: any) => isCoreRecordCompleted(r, type))
@@ -302,9 +309,22 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
   const displayTestedPs = getCompletedCoreCount('ps');
   const displayTestedProtection = getCompletedCoreCount('protection');
 
-  const getFirstUntestedIndex = (type: 'metering' | 'ps' | 'protection') => {
-    const availableIds = getAvailableCoreIds(type);
-    return availableIds.length > 0 ? 0 : 0;
+  const startCoreTesting = (coreType: 'metering' | 'ps' | 'protection') => {
+    const coreId = getAvailableCoreIds(coreType)[0];
+    if (coreId) setActiveTestMode({coreType, coreId});
+  };
+
+  const finishSecondary = async () => {
+    setFinishing(true);
+    try {
+      await axios.post(`/orders/${order._id}/finish-secondary`);
+      toast.success('Secondary Testing completed. Continue this order in Primary Testing.');
+      onRefreshOrders?.();
+      onBack();
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || 'Unable to finish Secondary Testing.');
+      await fetchData();
+    } finally { setFinishing(false); }
   };
 
   // Dropdown ready stocks list: unassigned OR currently assigned to this transformer
@@ -557,13 +577,10 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
 
   // Rendering report screen for unassigned core
   if (activeTestMode) {
-    const { coreType, index } = activeTestMode;
+    const { coreType, coreId } = activeTestMode;
     const availableIds = getAvailableCoreIds(coreType);
-    
-    const getCoreId = () => {
-      return availableIds[index] || '';
-    };
-    const coreId = getCoreId();
+    const allIds = getAllApprovedCoreIds(coreType);
+    const index = Math.max(0, allIds.indexOf(coreId));
 
     const getActiveCoreNumber = () => {
       if (!order.coreDetails) return 1;
@@ -616,31 +633,28 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
       fetchData();
     };
 
-    const maxIndex = availableIds.length > 0 ? availableIds.length - 1 : 0;
-
-    const handleNextCore = async () => {
-      await fetchData();
-      const currentAvailableIds = getAvailableCoreIds(coreType);
-
-      if (currentAvailableIds.length === 0) {
-        toast.success(`Completed testing all ${coreType.toUpperCase()} cores!`);
+    const handleNextCore = async (savedCoreId = coreId) => {
+      const latest = await fetchData();
+      if (!latest) return;
+      const remaining = getAvailableCoreIds(coreType, latest);
+      const sequence = getAllApprovedCoreIds(coreType, latest.approved);
+      const position = sequence.indexOf(savedCoreId);
+      const nextCoreId = sequence.slice(position + 1).find(id => id !== savedCoreId && remaining.includes(id)) || remaining.find(id => id !== savedCoreId);
+      if (nextCoreId) setActiveTestMode({coreType, coreId: nextCoreId});
+      else {
         setActiveTestMode(null);
-      } else {
-        const nextIndex = (index + 1) < currentAvailableIds.length ? index + 1 : 0;
-        setActiveTestMode({ coreType, index: nextIndex });
+        if (remaining.length === 0) toast.success(`Completed testing all ${coreType.toUpperCase()} cores!`);
       }
     };
 
-    const currentTotalReq = coreType === 'metering' ? displayReqMetering : (coreType === 'ps' ? displayReqPs : displayReqProtection);
-
-    const handlePrevCore = () => {
-      const currentAvailableIds = getAvailableCoreIds(coreType);
-      if (currentAvailableIds.length === 0) return;
-      const prevIndex = index > 0 ? index - 1 : currentAvailableIds.length - 1;
-      setActiveTestMode({
-        coreType: coreType,
-        index: prevIndex
-      });
+    const handlePrevCore = async (savedCoreId = coreId) => {
+      const latest = await fetchData();
+      if (!latest) return;
+      const remaining = getAvailableCoreIds(coreType, latest);
+      const sequence = getAllApprovedCoreIds(coreType, latest.approved);
+      const position = sequence.indexOf(savedCoreId);
+      const previousCoreId = sequence.slice(0, position).reverse().find(id => remaining.includes(id)) || remaining.filter(id => id !== savedCoreId).at(-1);
+      if (previousCoreId) setActiveTestMode({coreType, coreId: previousCoreId});
     };
 
     return (
@@ -650,7 +664,7 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
             <ArrowLeft className="w-4 h-4" /> Back to Dashboard
           </Button>
           <span className="font-semibold text-sm flex items-center gap-2">
-            Testing {coreType.toUpperCase()} Core ({coreId}) • Core {index + 1} of {availableIds.length}
+            Testing {coreType.toUpperCase()} Core ({coreId}) • Core {index + 1} of {allIds.length}
             {readyStock[coreType]?.some((c: any) => c.coreId === coreId && c.status === 'Fail') && (
               <Badge variant="destructive">FAILED</Badge>
             )}
@@ -666,8 +680,9 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
               coreId={coreId}
               testerName={userName}
               onBack={handleBackFromReport}
-              onPrev={handlePrevCore}
+              onPrev={availableIds.some(id => id !== coreId) ? handlePrevCore : undefined}
               onNext={handleNextCore}
+              onCoreChange={id => setActiveTestMode({coreType, coreId: id})}
               stage="secondary"
               onRefresh={fetchData}
             />
@@ -680,8 +695,9 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
               coreId={coreId}
               testerName={userName}
               onBack={handleBackFromReport}
-              onPrev={handlePrevCore}
+              onPrev={availableIds.some(id => id !== coreId) ? handlePrevCore : undefined}
               onNext={handleNextCore}
+              onCoreChange={id => setActiveTestMode({coreType, coreId: id})}
               stage="secondary"
               onRefresh={fetchData}
             />
@@ -694,8 +710,9 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
               coreId={coreId}
               testerName={userName}
               onBack={handleBackFromReport}
-              onPrev={handlePrevCore}
+              onPrev={availableIds.some(id => id !== coreId) ? handlePrevCore : undefined}
               onNext={handleNextCore}
+              onCoreChange={id => setActiveTestMode({coreType, coreId: id})}
               stage="secondary"
               onRefresh={fetchData}
             />
@@ -717,6 +734,14 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
         <h2 className="text-xl font-bold">Secondary Testing Dashboard: {order.jobId}</h2>
         <p className="text-gray-500 mt-1">Test order cores and assign them to individual transformers</p>
       </div>
+
+      <Card className="p-4 space-y-3">
+        <p className="font-semibold">Primary Testing handoff</p>
+        <p className="text-sm text-gray-600">{handoff?.primaryAvailable ? 'Primary can access this order and assign approved cores to transformers while Secondary continues the remaining tests.' : 'Primary becomes available after at least one core of every required type is approved.'}</p>
+        <Button disabled={finishing || !handoff?.allApproved || handoff?.finished} onClick={() => void finishSecondary()}>{finishing ? 'Finishing...' : handoff?.finished ? 'Secondary Testing completed' : 'Finish Secondary Testing'}</Button>
+        <p className="text-sm text-gray-500">Secondary closes automatically once every transformer has moved to Primary or a later stage. This button lets you close it earlier when all required cores are approved.</p>
+        {!handoff?.allApproved && <p className="text-sm text-gray-500">Approve every required core to finish Secondary Testing and remove this order from the active Secondary queue.</p>}
+      </Card>
 
       {/* Order Specs */}
       <Card className="p-4 bg-gray-50 border-gray-200">
@@ -756,7 +781,8 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
               </div>
               <Button
                 className="bg-blue-600 hover:bg-blue-700 text-white w-full"
-                onClick={() => setActiveTestMode({ coreType: 'metering', index: getFirstUntestedIndex('metering') })}
+                onClick={() => startCoreTesting('metering')}
+                disabled={getAvailableCoreIds('metering').length === 0}
               >
                 <PlayCircle className="w-4 h-4 mr-2" /> Start / Continue Testing
               </Button>
@@ -771,7 +797,8 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
               </div>
               <Button
                 className="bg-purple-600 hover:bg-purple-700 text-white w-full"
-                onClick={() => setActiveTestMode({ coreType: 'ps', index: getFirstUntestedIndex('ps') })}
+                onClick={() => startCoreTesting('ps')}
+                disabled={getAvailableCoreIds('ps').length === 0}
               >
                 <PlayCircle className="w-4 h-4 mr-2" /> Start / Continue Testing
               </Button>
@@ -786,7 +813,8 @@ export function SecondaryCoreTestingWorkflow({ order, userName, onBack, onRefres
               </div>
               <Button
                 className="bg-green-600 hover:bg-green-700 text-white w-full"
-                onClick={() => setActiveTestMode({ coreType: 'protection', index: getFirstUntestedIndex('protection') })}
+                onClick={() => startCoreTesting('protection')}
+                disabled={getAvailableCoreIds('protection').length === 0}
               >
                 <PlayCircle className="w-4 h-4 mr-2" /> Start / Continue Testing
               </Button>

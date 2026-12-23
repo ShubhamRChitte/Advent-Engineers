@@ -159,7 +159,7 @@ exports.getAllReadyTransformers = async (req, res) => {
     const { search, coreType } = req.query;
 
     if (req.query.paginated === 'true') {
-      let query = {};
+      let query = {$nor: [{status: 'used', historyClearedAt: {$ne: null}}]};
       
       if (coreType && coreType !== 'All') {
         query.coreType = coreType;
@@ -194,9 +194,10 @@ exports.getAllReadyTransformers = async (req, res) => {
       const totalCount = await ReadyTransformer.countDocuments(query);
       res.status(200).json({ success: true, data, totalCount });
     } else {
-      let query = {};
+      let query = {$nor: [{status: 'used', historyClearedAt: {$ne: null}}]};
       if (req.query.createdFrom) query.createdFrom = req.query.createdFrom;
-      if (req.query.status) query.status = req.query.status;
+      if (req.query.status === 'history') query.status = {$in: ['used', 'reserved']};
+      else if (req.query.status) query.status = req.query.status;
       else query.status = { $ne: 'used' };
       const data = await ReadyTransformer.find(query).sort({ createdAt: -1 }).limit(1000).lean();
       res.status(200).json(data);
@@ -248,6 +249,7 @@ exports.reserveReadyTransformer = async (req, res) => {
     }
 
     core.status = "reserved";
+    core.historyClearedAt = null;
     core.reservedBy = userId;
     core.reservationExpiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 min
 
@@ -278,6 +280,7 @@ exports.useReadyTransformer = async (req, res) => {
     }
 
     core.status = "used";
+    core.historyClearedAt = null;
     core.usageLogs.push({
       usedBy: userId,
       usedAt: new Date(),
@@ -320,6 +323,7 @@ exports.getReadyStockAnalytics = async (req, res) => {
     const total = await ReadyTransformer.countDocuments({ status: { $ne: "used" } });
     const available = await ReadyTransformer.countDocuments({ status: "available" });
     const used = await ReadyTransformer.countDocuments({ status: "used" });
+    const historyUsed = await ReadyTransformer.countDocuments({status: 'used', historyClearedAt: null});
     const reserved = await ReadyTransformer.countDocuments({ status: "reserved" });
 
     const metering = await ReadyTransformer.countDocuments({ status: { $ne: "used" }, coreType: "Metering" });
@@ -332,6 +336,7 @@ exports.getReadyStockAnalytics = async (req, res) => {
       total,
       available,
       used,
+      historyUsed,
       reserved,
       metering,
       protection,

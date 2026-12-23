@@ -62,6 +62,14 @@ export function UnifiedCoreReport({ data }: UnifiedCoreReportProps) {
     return null;
   }
 
+  const pages = Array.from({ length: Math.max(1, Math.ceil(data.rows.length / REPORT_THEME.minDataRows)) }, (_, index) => ({
+    ...data,
+    rows: data.rows.slice(index * REPORT_THEME.minDataRows, (index + 1) * REPORT_THEME.minDataRows)
+  }));
+  return <div className="ucr-report-pages" id="print-section">{pages.map((page, index) => <CoreReportPage key={index} data={page} />)}</div>;
+}
+
+function CoreReportPage({ data }: UnifiedCoreReportProps) {
   const N = data.bsatColumns.length; // Number of dynamic columns
   const colWidths = computeColumnWidths(N);
   const isProtection = data.coreType === 'Protection' || data.coreType === 'PS';
@@ -70,7 +78,7 @@ export function UnifiedCoreReport({ data }: UnifiedCoreReportProps) {
   const emptyRowCount = Math.max(0, REPORT_THEME.minDataRows - data.rows.length);
 
   return (
-    <ReportCanvas id="print-section">
+    <ReportCanvas>
         <div className="ucr-page-content">
           {/* ═══════ HEADER (outside table) ═══════ */}
           <div className="ucr-header">
@@ -133,7 +141,7 @@ export function UnifiedCoreReport({ data }: UnifiedCoreReportProps) {
                   Toroidal Core Testing
                 </td>
                 <td colSpan={N + 1} className="ucr-cell-material">
-                  {data.materialType}
+                  {data.coreType}
                 </td>
               </tr>
 
@@ -143,7 +151,7 @@ export function UnifiedCoreReport({ data }: UnifiedCoreReportProps) {
                   Description-
                 </td>
                 <td colSpan={N + 1} className="ucr-cell-material">
-                  {data.materialType}
+                  {data.coreType}
                 </td>
               </tr>
 
@@ -258,7 +266,7 @@ export function UnifiedCoreReport({ data }: UnifiedCoreReportProps) {
                   <td className="ucr-cell-data-bold">{row.internalCoreNo}</td>
                   {data.bsatColumns.map(col => (
                     <td key={`v-${col.id}-${index}`} className="ucr-cell-data">
-                      {row.dynamicValues?.[col.id] || '-'}
+                      {row.dynamicValues?.[col.id] ?? '-'}
                     </td>
                   ))}
                   <td className={`ucr-cell-data ${

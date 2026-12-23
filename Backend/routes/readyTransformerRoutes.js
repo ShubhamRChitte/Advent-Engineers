@@ -16,6 +16,15 @@ const {
 } = require("../controllers/readyTransformerController");
 
 router.get("/", isAuthenticated, getAllReadyTransformers);
+router.post('/clear-used-history', isAuthenticated, async (req, res) => {
+  const departments = req.user.departments?.length ? req.user.departments : Array.isArray(req.user.department) ? req.user.department : String(req.user.department || '').split(',').map(value => value.trim());
+  if (req.user.designation !== 'Admin' && req.user.role !== 'admin' && !departments.includes('Core Test')) return res.status(403).json({success: false, message: 'Only admin or Core Testing can clear used history.'});
+  try {
+    const result = await require('../models/ReadyTransformerModel').updateMany({status: 'used', historyClearedAt: null}, {$set: {historyClearedAt: new Date(), historyClearedBy: req.user._id}});
+    if (global.io) global.io.emit('readyStockUpdated');
+    res.json({success: true, cleared: result.modifiedCount, message: 'Used entries cleared from history. Reserved cores and test records are retained.'});
+  } catch (error) {res.status(500).json({success: false, message: 'Unable to clear used history.'});}
+});
 router.post("/add", isAuthenticated, addReadyTransformer);
 router.post("/batch-add", isAuthenticated, batchAddReadyTransformers);
 router.post("/test-individual/:id", isAuthenticated, testIndividualReadyTransformer);

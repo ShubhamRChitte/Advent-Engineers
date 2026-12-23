@@ -360,6 +360,7 @@ router.put('/:uniqueId/approve-stage', isAuthenticated, async (req, res) => {
             }
 
             await order.save();
+            await require('../utils/secondaryCompletion').reconcileSecondary(order._id);
         }
 
         res.json({ success: true, message: "Transformer approved and stage updated." });

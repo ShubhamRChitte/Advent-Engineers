@@ -56,6 +56,10 @@ router.get('/tester-stats', async (req, res) => {
 
         // 1. Active Tests: Transformers currently at this stage AND assigned to this specific user (or unassigned if we want to show available)
         const activeQuery = { currentStage: dbStageVal };
+        if (stage === 'secondary') {
+            const finishedOrders = await OrderModel.find({'completionStages.secondary': true}).select('_id').lean();
+            activeQuery.orderId = {$nin: finishedOrders.map(order => order._id)};
+        }
         if (userName && userName !== 'undefined') {
             activeQuery[`assignments.${stage}_tester`] = userName;
         }

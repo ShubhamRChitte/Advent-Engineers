@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import axios from '../utils/axiosConfig';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
-import { Settings, Save, Clock, Activity, HardDrive, Search, Filter, AlertCircle, Layers, Sparkles, Package, Zap, FlaskConical, Cpu } from 'lucide-react';
+import { Settings, Save, Clock, Activity, HardDrive, Search, Package, Zap, FlaskConical, Cpu } from 'lucide-react';
 import { toast } from 'sonner';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs';
 import { IdPatternBuilder } from '../components/admin/IdPatternBuilder';
@@ -125,16 +125,6 @@ export function SystemConfigurationsPage() {
     }
   };
 
-  const handleIdSettingChange = (type: string, field: string, value: any) => {
-    setIdSettings((prev: any) => ({
-      ...prev,
-      [type]: {
-        ...prev[type],
-        [field]: value
-      }
-    }));
-  };
-
   const saveIdSettings = async () => {
     setSaving(true);
     try {
@@ -163,7 +153,7 @@ export function SystemConfigurationsPage() {
       </div>
 
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="w-full">
-        <TabsList className="bg-gray-100/50 p-1 mb-6 flex rounded-lg w-fit h-auto">
+        <TabsList className="system-config-tabs bg-gray-100/50 p-1 mb-6 flex rounded-lg w-fit h-auto">
           <TabsTrigger value="timers" className="data-[state=active]:bg-white data-[state=active]:text-blue-700 data-[state=active]:shadow-sm px-6 py-2.5 rounded-md text-sm font-medium transition-all flex items-center gap-2">
             <Clock className="w-4 h-4" /> Delay Timers
           </TabsTrigger>
@@ -350,27 +340,24 @@ export function SystemConfigurationsPage() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="system" className="mt-6 space-y-6">
+        <TabsContent value="system" className="id-generation-page">
           {/* Header Action Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-gray-200 shadow-sm">
+          <div className="id-generation-header">
             <div>
-              <h3 className="text-xl font-extrabold text-gray-900 flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-blue-600" />
-                Global Flowchart ID Builder
-              </h3>
-              <p className="text-xs text-gray-500 mt-1">
-                Customize dynamic ID structures, add year/month/counter fields, and control auto-increment rules.
+              <h3>ID generation</h3>
+              <p>
+                Set the format and sequence for each type of ID.
               </p>
             </div>
 
-            <Button onClick={saveIdSettings} disabled={saving} className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-6 shadow-md shrink-0">
+            <Button onClick={saveIdSettings} disabled={saving || loading} className="id-save-button">
               <Save className="w-4 h-4 mr-2" />
-              {saving ? 'Saving...' : 'Save All ID Configurations'}
+              {saving ? 'Saving...' : 'Save ID settings'}
             </Button>
           </div>
 
           {/* Category Sub-Tabs Navigation */}
-          <div className="flex items-center gap-3 p-2 bg-gray-200/90 border border-gray-300 rounded-2xl overflow-x-auto shadow-inner">
+          <div className="id-category-nav" role="group" aria-label="ID category">
             {[
               { key: 'orderId', label: 'Order IDs', Icon: Package },
               { key: 'transformerId', label: 'Transformer IDs', Icon: Zap },
@@ -383,11 +370,8 @@ export function SystemConfigurationsPage() {
                   key={tab.key}
                   type="button"
                   onClick={() => setIdCategoryTab(tab.key as any)}
-                  className={`flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-extrabold transition-all whitespace-nowrap border ${
-                    idCategoryTab === tab.key
-                      ? 'bg-blue-600 text-white border-blue-700 shadow-md scale-[1.02]'
-                      : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-100 hover:border-gray-300'
-                  }`}
+                  aria-pressed={idCategoryTab === tab.key}
+                  className="id-category-button"
                 >
                   <TabIcon className="w-4 h-4" />
                   <span>{tab.label}</span>

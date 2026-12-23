@@ -1,5 +1,6 @@
-import { Bell, LogOut, LayoutDashboard, Menu } from 'lucide-react';
+import { LogOut, LayoutDashboard, Menu } from 'lucide-react';
 import { Button } from '../ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { NotificationsPanel } from '../NotificationsPanel';
 import { User } from '../../App';
 
@@ -21,7 +22,7 @@ export function TesterHeader({ user, onLogout, onSwitchRole, onMenuClick, menuOp
       case 'after-primary-tester':
         return 'Primary Testing';
       case 'final-tester':
-        return 'Final Testing';
+        return 'CT Final Test';
       case 'pt-tester':
         return 'PT Final Testing';
       case 'pt-pretester':
@@ -37,7 +38,7 @@ export function TesterHeader({ user, onLogout, onSwitchRole, onMenuClick, menuOp
     'Core Test': { role: 'core-tester', label: 'Core Testing' },
     'Secondary Test': { role: 'secondary-tester', label: 'Secondary Testing' },
     'Primary Test': { role: 'after-primary-tester', label: 'Primary Testing' },
-    'Final Test': { role: 'final-tester', label: 'Final Testing' },
+    'Final Test': { role: 'final-tester', label: 'CT Final Test' },
     'PT Test': { role: 'pt-tester', label: 'PT Final Testing' },
     'PT Pretest': { role: 'pt-pretester', label: 'PT Pretesting' },
     'Heating': { role: 'heating_operator', label: 'Heating Operator' }
@@ -68,7 +69,7 @@ export function TesterHeader({ user, onLogout, onSwitchRole, onMenuClick, menuOp
     .filter((d): d is { role: User['role']; label: string } => Boolean(d));
 
   return (
-    <header className="app-responsive-header bg-white border-b border-gray-200 shadow-sm">
+    <header className="app-responsive-header tester-header bg-white border-b border-gray-200 shadow-sm">
       <div className="app-header-row">
         <div className="app-header-leading">
           <button type="button" onClick={onMenuClick} aria-label="Open navigation menu" aria-expanded={menuOpen} className="app-mobile-menu hover:bg-slate-100 touch-manipulation">
@@ -82,20 +83,21 @@ export function TesterHeader({ user, onLogout, onSwitchRole, onMenuClick, menuOp
           </div>
 
           {availableDashboards.length > 1 && onSwitchRole && (
-            <div className="app-role-switcher bg-blue-50/90 border border-blue-200 rounded-lg shadow-xs">
-              <LayoutDashboard className="app-role-switcher-icon w-4 h-4 text-blue-700 shrink-0" />
-              <span className="app-role-switcher-label text-xs font-semibold text-blue-900">Switch Role / Dashboard:</span>
-              <select
-                value={user.role}
-                onChange={(e) => onSwitchRole(e.target.value as User['role'])}
-                className="bg-white text-xs font-bold text-blue-900 border border-blue-300 rounded px-2.5 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer shadow-2xs hover:border-blue-400 transition-colors"
-              >
-                {availableDashboards.map(d => (
-                  <option key={d.role} value={d.role}>
-                    {d.label} Panel
-                  </option>
-                ))}
-              </select>
+            <div className="app-role-switcher">
+              <label htmlFor="tester-panel" className="app-role-switcher-label">Switch panel</label>
+              <Select value={user.role} onValueChange={value => onSwitchRole(value as User['role'])}>
+                <SelectTrigger id="tester-panel" aria-label="Switch testing panel" className="app-role-switcher-trigger">
+                  <LayoutDashboard className="app-role-switcher-icon" aria-hidden="true" />
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="start" sideOffset={4} collisionPadding={12} className="app-role-switcher-menu">
+                  {availableDashboards.map(d => (
+                    <SelectItem key={d.role} value={d.role} className="app-role-switcher-option">
+                      {d.label} Panel
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           )}
         </div>

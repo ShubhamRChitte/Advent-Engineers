@@ -1,17 +1,16 @@
 import { formatDateTime } from '@/utils/formatDate';
 import { formatPTStageText } from '@/utils/ptStageLabels';
 import { LoadState } from './common/LoadState';
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import axios from '@/utils/axiosConfig';
 import { Card } from './ui/card';
-import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Bell, CheckCircle2, AlertTriangle, Info, X, Clock } from 'lucide-react';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from './ui/sheet';
 
 interface Notification {
   _id: string;
-  type: 'ASSIGNMENT' | 'STAGE_TRANSITION' | 'REASSIGNMENT' | 'ALERT' | 'STRICT_APPROVAL_REQUESTED' | 'STRICT_APPROVAL_RESOLVED';
+  type: 'ASSIGNMENT' | 'STAGE_TRANSITION' | 'REASSIGNMENT' | 'ALERT' | 'ORDER_COMPLETED' | 'STRICT_APPROVAL_REQUESTED' | 'STRICT_APPROVAL_RESOLVED';
   message: string;
   jobId?: string;
   createdAt: string;
@@ -20,42 +19,76 @@ interface Notification {
 
 export function NotificationsPanel() {
   const user = JSON.parse(localStorage.getItem('user') || '{}');
-  const isAdmin = user.role === 'admin';
+  const isAdmin = user.role === 'admin' || user.designation === 'Admin';
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [countLoaded, setCountLoaded] = useState(false);
   const [filter, setFilter] = useState<'all' | 'unread' | 'approval'>('all');
   const [strictApprovals, setStrictApprovals] = useState<any[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const loaded = useRef(false);
-  const refresh = async () => {
+  const listRequest = useRef(0);
+  const countRequest = useRef(0);
+  const refreshUnreadCount = useCallback(async () => {
+    const requestId = ++countRequest.current;
+    try {
+      const { data } = await axios.get('/notifications/unread-count');
+      if (requestId === countRequest.current && data.success && Number.isSafeInteger(data.count) && data.count >= 0) {
+        setUnreadCount(data.count);
+        setCountLoaded(true);
+      }
+    } catch {
+      // Keep the last known count if a background refresh fails.
+    }
+  }, []);
+  const refresh = useCallback(async () => {
+    const requestId = ++listRequest.current;
+    // The badge must not depend on the list or approval requests succeeding.
+    void refreshUnreadCount();
     if (!loaded.current) setLoading(true);
     setLoadError('');
     try {
-      const [list, count, approvals] = await Promise.all([
-        axios.get('/notifications'), axios.get('/notifications/unread-count'),
+      const [list, approvals] = await Promise.all([
+        axios.get(isAdmin ? '/notifications/admin' : '/notifications'),
         isAdmin ? axios.get('/strict-approvals') : Promise.resolve({data: []})
       ]);
+      if (requestId !== listRequest.current) return;
       setNotifications(list.data.notifications || []);
-      setUnreadCount(count.data.count || 0);
+      if (Number.isSafeInteger(list.data.unreadCount) && list.data.unreadCount >= 0) {
+        countRequest.current += 1;
+        setUnreadCount(list.data.unreadCount);
+        setCountLoaded(true);
+      }
       setStrictApprovals(Array.isArray(approvals.data) ? approvals.data : approvals.data.data || []);
       loaded.current = true;
-    } catch { setLoadError('Notifications could not be refreshed.'); }
-    finally { setLoading(false); }
-  };
+    } catch { if (requestId === listRequest.current) setLoadError('Notifications could not be refreshed.'); }
+    finally { if (requestId === listRequest.current) setLoading(false); }
+  }, [isAdmin, refreshUnreadCount]);
   useEffect(() => {
     void refresh();
     const timer = setInterval(refresh, 30000);
-    return () => clearInterval(timer);
-  }, []);
+    const updateNotifications = () => { void refresh(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') updateNotifications(); };
+    window.addEventListener('focus', updateNotifications);
+    window.addEventListener('notifications-updated', updateNotifications);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', updateNotifications);
+      window.removeEventListener('notifications-updated', updateNotifications);
+      document.removeEventListener('visibilitychange', onVisible);
+      countRequest.current += 1;
+      listRequest.current += 1;
+    };
+  }, [refresh, refreshUnreadCount]);
 
   const markAsRead = async (id: string) => {
     if (notifications.find(n => n._id === id)?.isRead) return;
     try {
       await axios.put(`/notifications/${id}/read`, {}, { withCredentials: true, headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
-      setNotifications(notifications.map(n => n._id === id ? { ...n, isRead: true } : n));
-      setUnreadCount(prev => Math.max(0, prev - 1));
+      setNotifications(current => current.map(n => n._id === id ? { ...n, isRead: true } : n));
     } catch (err) {
       setLoadError("Unable to mark notification as read.");
     }
@@ -64,8 +97,7 @@ export function NotificationsPanel() {
   const markAllAsRead = async () => {
     try {
       await axios.put(`/notifications/mark-read`, {}, { withCredentials: true, headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
-      setNotifications(notifications.map(n => ({ ...n, isRead: true })));
-      setUnreadCount(0);
+      setNotifications(current => current.map(n => ({ ...n, isRead: true })));
     } catch (err) {
       setLoadError("Unable to mark notifications as read.");
     }
@@ -74,8 +106,7 @@ export function NotificationsPanel() {
   const removeNotification = async (id: string) => {
     try {
       await axios.delete(`/notifications/${id}`, { withCredentials: true, headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
-      if (!notifications.find(n => n._id === id)?.isRead) setUnreadCount(count => Math.max(0, count - 1));
-      setNotifications(notifications.filter(n => n._id !== id));
+      setNotifications(current => current.filter(n => n._id !== id));
     } catch (err) {
       setLoadError("Unable to remove notification.");
     }
@@ -132,12 +163,12 @@ export function NotificationsPanel() {
   return (
     <Sheet onOpenChange={open => { if (open) void refresh(); }}>
       <SheetTrigger asChild>
-        <button aria-label="Notifications" className="relative p-2 text-gray-600 hover:bg-gray-50 rounded-lg">
-          <Bell className="w-5 h-5" />
-          {unreadCount > 0 && (
-            <Badge className="absolute -top-1 -right-1 w-5 h-5 p-0 flex items-center justify-center bg-red-500 text-white">
-              {unreadCount}
-            </Badge>
+        <button type="button" aria-label="Notifications" aria-description={countLoaded ? `${unreadCount} unread notification${unreadCount !== 1 ? 's' : ''}` : undefined} title={countLoaded ? `${unreadCount} unread notification${unreadCount !== 1 ? 's' : ''}` : 'Notifications'} className="app-notification-trigger text-gray-600 hover:bg-gray-50 rounded-lg">
+          <Bell className="w-5 h-5" aria-hidden="true" />
+          {countLoaded && (
+            <span data-slot="notification-unread-count" data-unread={unreadCount > 0} aria-hidden="true" className="app-notification-count">
+              {unreadCount > 99 ? '99+' : unreadCount}
+            </span>
           )}
         </button>
       </SheetTrigger>

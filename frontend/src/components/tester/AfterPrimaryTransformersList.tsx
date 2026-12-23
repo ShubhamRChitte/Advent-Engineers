@@ -4,9 +4,11 @@ import { useState, useEffect } from 'react';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
-import { ArrowLeft, PlayCircle, Loader2, FileText } from 'lucide-react';
+import { ArrowLeft, PlayCircle, Loader2, FileText, Search, X } from 'lucide-react';
+import {Input} from '../ui/input';
 import axios from '@/utils/axiosConfig';
 import { toast } from 'sonner';
+import {PrimaryCoreAllocation, type PrimaryAllocationData} from './PrimaryCoreAllocation';
 
 // Core configuration
 interface CoreConfig {
@@ -71,6 +73,10 @@ export function AfterPrimaryTransformersList({ order, onStartTest, onBack }: Aft
   const [meteringLimits, setMeteringLimits] = useState<any[]>([]);
   const [psLimits, setPsLimits] = useState<any[]>([]);
   const [protectionLimits, setProtectionLimits] = useState<any[]>([]);
+  const [allocation, setAllocation] = useState<PrimaryAllocationData | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [searchQuery, setSearchQuery] = useState('');
+  const visibleTransformers = transformers.filter(unit => unit.uniqueId.toLowerCase().includes(searchQuery.trim().toLowerCase()));
 
   useEffect(() => {
     const fetchLimits = async () => {
@@ -97,17 +103,21 @@ export function AfterPrimaryTransformersList({ order, onStartTest, onBack }: Aft
       try {
         const orderId = order._id;
 
-        const [response, failedRes] = await Promise.all([
+        const [response, failedRes, allocationRes] = await Promise.all([
           axios.get(`/orders/${orderId}/transformers`, {
             withCredentials: true
           }),
           axios.get(`/failed-transformers?stage=PRIMARY_TESTING`, {
             withCredentials: true
-          })
+          }),
+          axios.get(`/orders/${orderId}/primary-allocation`)
         ]);
+        setAllocation(allocationRes.data.data);
 
 
-        const dbTransformers = response.data;
+        // Recheck live unit stages even when an order was restored from an older queue.
+        const dbTransformers = response.data.filter((unit: any) => unit.currentStage === 'primary' ||
+          (['heating', 'final', 'shipped'].includes(unit.currentStage) && unit.testHistory?.primary_test?.status === 'Completed'));
         const failedRecords = failedRes.data.success ? failedRes.data.data : [];
         const activeFailedIds = new Set(
           failedRecords
@@ -207,6 +217,11 @@ export function AfterPrimaryTransformersList({ order, onStartTest, onBack }: Aft
                 }
               }
 
+              const assignedSlot = secTest.coreAssignments?.find((slot: any) => slot.coreNumber === currentCoreNum);
+              if (assignedSlot?.coreId) {
+                coreId = assignedSlot.coreId;
+                accuracyClass = assignedSlot.accuracyClass || accuracyClass;
+              }
               coresList.push({
                 coreNumber: currentCoreNum++,
                 coreType: mappedType,
@@ -363,7 +378,7 @@ export function AfterPrimaryTransformersList({ order, onStartTest, onBack }: Aft
           const hasFailures = checkFailures();
           const isFullyComplete = checkCompleteness();
 
-          if (t.currentStage === 'primary' || t.currentStage === 'secondary') {
+          if (t.currentStage === 'primary') {
             const primTest = t.testHistory?.primary_test || {};
             if (isFullyComplete) status = 'completed';
             else if (
@@ -373,13 +388,13 @@ export function AfterPrimaryTransformersList({ order, onStartTest, onBack }: Aft
             ) {
               status = 'in-progress';
             }
-          } else if (['final', 'shipped'].includes(t.currentStage)) {
+          } else if (['heating', 'final', 'shipped'].includes(t.currentStage)) {
             status = 'completed';
           }
 
           // Can Approve logic
-          const canApprove = status === 'completed' && !hasFailures && (t.currentStage === 'primary' || t.currentStage === 'secondary');
-          const canRequestStrictApproval = status === 'completed' && hasFailures && (t.currentStage === 'primary' || t.currentStage === 'secondary');
+          const canApprove = status === 'completed' && !hasFailures && t.currentStage === 'primary';
+          const canRequestStrictApproval = status === 'completed' && hasFailures && t.currentStage === 'primary';
 
           return {
             id: t._id,
@@ -465,7 +480,7 @@ export function AfterPrimaryTransformersList({ order, onStartTest, onBack }: Aft
     if (order && order._id) {
       fetchTransformers();
     }
-  }, [order, meteringLimits, psLimits, protectionLimits]);
+  }, [order, meteringLimits, psLimits, protectionLimits, refresh]);
 
   const handleApproveTransformer = async (transformer: Transformer) => {
     try {
@@ -478,9 +493,7 @@ export function AfterPrimaryTransformersList({ order, onStartTest, onBack }: Aft
 
       if (response.data.success) {
         toast.success("Transformer Approved to Final Testing Stage!");
-        setTransformers(prev => prev.map(t =>
-          t.uniqueId === transformer.uniqueId ? { ...t, status: 'completed', canApprove: false } : t
-        ));
+        setRefresh(value => value + 1);
       }
     } catch (err) {
       console.error("Approval failed", err);
@@ -571,6 +584,13 @@ export function AfterPrimaryTransformersList({ order, onStartTest, onBack }: Aft
         </div>
       </Card>
 
+      <div className="transformer-search-field" role="search" aria-label="Find transformer">
+        <Search aria-hidden="true" />
+        <Input aria-label="Search transformers" placeholder="Search transformers by ID..." value={searchQuery} onChange={event => setSearchQuery(event.target.value)} />
+        {searchQuery && <button type="button" aria-label="Clear transformer search" onClick={() => setSearchQuery('')}><X aria-hidden="true" /></button>}
+      </div>
+      <PrimaryCoreAllocation data={allocation} searchQuery={searchQuery} onAssigned={() => setRefresh(value => value + 1)} />
+
       {/* Transformers Table */}
       <Card className="overflow-hidden">
         {isLoading ? (
@@ -583,9 +603,9 @@ export function AfterPrimaryTransformersList({ order, onStartTest, onBack }: Aft
             {error}
             <Button variant="link" onClick={() => window.location.reload()}>Retry</Button>
           </div>
-        ) : transformers.length === 0 ? (
+        ) : visibleTransformers.length === 0 ? (
           <div className="p-8 text-center text-gray-500">
-            No transformers found for this order.
+            {searchQuery.trim() ? 'No ready transformers match your search.' : 'No transformers are currently ready for Primary Testing.'}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -601,7 +621,7 @@ export function AfterPrimaryTransformersList({ order, onStartTest, onBack }: Aft
                 </tr>
               </thead>
               <tbody>
-                {transformers.map((transformer) => (
+                {visibleTransformers.map((transformer) => (
                   <tr key={transformer.id} className="border-b border-gray-100 hover:bg-gray-50">
                     <td className="p-4 font-medium">{transformer.name}</td>
                     <td className="p-4">{transformer.rating}</td>
@@ -627,7 +647,7 @@ export function AfterPrimaryTransformersList({ order, onStartTest, onBack }: Aft
                     </td>
                     <td className="p-4">
                       <Badge className={getStatusColor(transformer.status)}>
-                        {transformer.status.replace('-', ' ')}
+                        {transformer.currentStage !== 'primary' ? 'Approved' : transformer.status.replace('-', ' ')}
                       </Badge>
                     </td>
                     <td className="p-4">
@@ -640,7 +660,7 @@ export function AfterPrimaryTransformersList({ order, onStartTest, onBack }: Aft
                         >
                           {transformer.status === 'completed' ? (
                             <>
-                              <FileText className="w-4 h-4 mr-2" /> Edit Report
+                              <FileText className="w-4 h-4 mr-2" /> {transformer.currentStage === 'primary' ? 'Edit Report' : 'View Report'}
                             </>
                           ) : (
                             <>

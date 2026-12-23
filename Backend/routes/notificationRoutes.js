@@ -1,144 +1,53 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
-const { NotificationModel } = require('../models/NotificationModel');
-const { isAuthenticated } = require('../middlewares/authMiddleware');
+const {NotificationModel} = require('../models/NotificationModel');
+const {isAuthenticated} = require('../middlewares/authMiddleware');
+const {notificationAudience, isNotificationAdmin} = require('../utils/notificationAudience');
+router.use(isAuthenticated);
 
-// Helper to determine role from user object
-const getUserRole = (user) => {
-    if (!user) return 'admin';
-    const dept = user.department;
-    if (dept === "Core Test") return 'core';
-    if (dept === "Secondary Test") return 'secondary';
-    if (dept === "Primary Test" || dept === "After Primary Test") return 'primary';
-    if (dept === "Final Test") return 'final';
-    if (dept === "PT Test") return 'pt';
-    if (dept === "Heating Control") return 'heating';
-    return 'admin';
-};
+async function listNotifications(req, res, limit) {
+  try {
+    const audience = notificationAudience(req.user);
+    const [notifications, unreadCount] = await Promise.all([
+      NotificationModel.find(audience).populate('orderId').sort({createdAt: -1}).limit(limit).lean(),
+      NotificationModel.countDocuments({...audience, isRead: {$ne: true}})
+    ]);
+    res.json({success: true, unreadCount, notifications: notifications.map(notification => ({...notification, isRead: notification.isRead === true}))});
+  } catch (err) { res.status(500).json({error: err.message}); }
+}
 
-// Middleware to restrict to Admin only
-const isAdmin = (req, res, next) => {
-    const role = getUserRole(req.user);
-    if (role !== 'admin' && req.user.role !== 'admin' && req.user.designation !== 'Admin') {
-        return res.status(403).json({ success: false, message: "Access denied. Admin only." });
-    }
-    next();
-};
-
-// GET /api/notifications/admin
-// Specialized endpoint for Admin Completion Alerts
-router.get('/admin', isAuthenticated, isAdmin, async (req, res) => {
-    try {
-        const notifications = await NotificationModel.find({
-            type: { $in: ["ORDER_COMPLETED", "STRICT_APPROVAL_REQUESTED"] },
-            recipientRole: 'admin'
-        })
-        .populate('orderId')
-        .sort({ createdAt: -1 })
-        .limit(50)
-        .lean();
-
-        res.json({ success: true, notifications });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
+router.get('/admin', (req, res) => {
+  if (!isNotificationAdmin(req.user)) return res.status(403).json({success: false, message: 'Access denied. Admin only.'});
+  return listNotifications(req, res, 50);
 });
-
-// GET /api/notifications
-// Fetch notifications for the current user's role (Workers)
-router.get('/', isAuthenticated, async (req, res) => {
-    try {
-        const user = req.user;
-        const role = getUserRole(user);
-        const name = user.name || user.fullName;
-
-        // Workers should NOT see ORDER_COMPLETED notifications
-        const notifications = await NotificationModel.find({
-            $and: [
-                { type: { $ne: "ORDER_COMPLETED" } },
-                {
-                    $or: [
-                        { recipientRole: role }, 
-                        { recipientName: name }
-                    ]
-                }
-            ]
-        })
-        .populate('orderId')
-        .sort({ createdAt: -1 })
-        .limit(20)
-        .lean();
-
-        res.json({ success: true, notifications });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
+router.get('/', (req, res) => listNotifications(req, res, isNotificationAdmin(req.user) ? 50 : 20));
+router.get('/unread-count', async (req, res) => {
+  try {
+    const count = await NotificationModel.countDocuments({...notificationAudience(req.user), isRead: {$ne: true}});
+    res.json({success: true, count});
+  } catch (err) { res.status(500).json({error: err.message}); }
 });
-
-// GET /api/notifications/unread-count
-router.get('/unread-count', isAuthenticated, async (req, res) => {
-    try {
-        const user = req.user;
-        const role = getUserRole(user);
-        const name = user.name || user.fullName;
-
-        const query = { isRead: false };
-        if (role === 'admin' || user.role === 'admin') {
-            query.type = { $in: ["ORDER_COMPLETED", "STRICT_APPROVAL_REQUESTED"] };
-            query.recipientRole = 'admin';
-        } else {
-            query.type = { $ne: "ORDER_COMPLETED" };
-            query.$or = [{ recipientRole: role }, { recipientName: name }];
-        }
-
-        const count = await NotificationModel.countDocuments(query);
-        res.json({ success: true, count });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
+router.put('/mark-read', async (req, res) => {
+  try {
+    await NotificationModel.updateMany({...notificationAudience(req.user), isRead: {$ne: true}}, {$set: {isRead: true}});
+    res.json({success: true, message: 'All notifications marked as read.'});
+  } catch (err) { res.status(500).json({error: err.message}); }
 });
-
-// PUT /api/notifications/mark-read (Admin or Worker)
-router.put('/mark-read', isAuthenticated, async (req, res) => {
-    try {
-        const user = req.user;
-        const role = getUserRole(user);
-        const name = user.name || user.fullName;
-
-        const query = { isRead: false };
-        if (role === 'admin' || user.role === 'admin') {
-            query.type = { $in: ["ORDER_COMPLETED", "STRICT_APPROVAL_REQUESTED"] };
-            query.recipientRole = 'admin';
-        } else {
-            query.type = { $ne: "ORDER_COMPLETED" };
-            query.$or = [{ recipientRole: role }, { recipientName: name }];
-        }
-
-        await NotificationModel.updateMany(query, { $set: { isRead: true } });
-        res.json({ success: true, message: "All notifications marked as read." });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
+router.put('/:id/read', async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({success: false, message: 'Invalid notification ID.'});
+    const notification = await NotificationModel.findOneAndUpdate({_id: req.params.id, ...notificationAudience(req.user)}, {$set: {isRead: true}});
+    if (!notification) return res.status(404).json({success: false, message: 'Notification not found.'});
+    res.json({success: true, message: 'Notification marked as read.'});
+  } catch (err) { res.status(500).json({error: err.message}); }
 });
-
-// PUT /api/notifications/:id/read
-router.put('/:id/read', isAuthenticated, async (req, res) => {
-    try {
-        await NotificationModel.findByIdAndUpdate(req.params.id, { isRead: true });
-        res.json({ success: true, message: "Notification marked as read." });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
+router.delete('/:id', async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({success: false, message: 'Invalid notification ID.'});
+    const notification = await NotificationModel.findOneAndDelete({_id: req.params.id, ...notificationAudience(req.user)});
+    if (!notification) return res.status(404).json({success: false, message: 'Notification not found.'});
+    res.json({success: true, message: 'Notification deleted.'});
+  } catch (err) { res.status(500).json({error: err.message}); }
 });
-
-// DELETE /api/notifications/:id
-router.delete('/:id', isAuthenticated, async (req, res) => {
-    try {
-        await NotificationModel.findByIdAndDelete(req.params.id);
-        res.json({ success: true, message: "Notification deleted." });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-});
-
 module.exports = router;

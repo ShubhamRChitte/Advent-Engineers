@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { TransformerModel } = require('../models/TransformerModel');
 const { isAuthenticated } = require('../middlewares/authMiddleware');
+const {requireFinalWrite, saveFinalWrite} = require('../utils/finalWrite');
 
 // GET /api/final/reports
 // Fetch completed final reports
@@ -68,6 +69,7 @@ router.post('/:id', isAuthenticated, async (req, res) => {
         const testerName = req.user.name || req.user.fullName || "Unknown Tester";
 
         const transformer = await TransformerModel.findOne({ uniqueId: id }).populate('orderId');
+        if (!requireFinalWrite(transformer, req.user, res)) return;
         if (!transformer) {
             return res.status(404).json({ success: false, message: "Transformer not found" });
         }
@@ -145,6 +147,9 @@ router.post('/:id', isAuthenticated, async (req, res) => {
         };
 
         // Handle Failure
+        if (failedStage) transformer.currentStage = 'secondary_failed';
+        transformer.markModified('testHistory');
+        if (!await saveFinalWrite(transformer, res)) return;
         if (failedStage) {
             // New Flow: Send directly to Failed Transformers Section
             transformer.currentStage = "secondary_failed";
@@ -192,16 +197,13 @@ router.post('/:id', isAuthenticated, async (req, res) => {
         // STAGE TRANSITION REMOVED: Must be explicitly approved via /api/transformers/:id/approve-stage
 
 
-        transformer.markModified('testHistory');
-        await transformer.save();
-
         res.json({
             success: true,
             failed: Boolean(failedStage),
             stage: failedStage || null,
             message: failedStage
                 ? "Test failed. Moved to failed transformer section."
-                : "Final Test completed successfully."
+                : "Final readings saved. Explicit approval is still required."
         });
 
     } catch (error) {
@@ -211,7 +213,7 @@ router.post('/:id', isAuthenticated, async (req, res) => {
 });
 
 // POST /api/final/:id/generate-save
-// Save Final Test Report data into the Transformer schema directly and mark it as completed/shipped
+// Save a Final report draft; approval remains a separate action.
 router.post('/:id/generate-save', isAuthenticated, async (req, res) => {
     try {
         const { id } = req.params;
@@ -219,6 +221,7 @@ router.post('/:id/generate-save', isAuthenticated, async (req, res) => {
         const testerName = req.user.name || req.user.fullName || "Unknown Tester";
 
         const transformer = await TransformerModel.findOne({ uniqueId: id });
+        if (!requireFinalWrite(transformer, req.user, res)) return;
         if (!transformer) {
             return res.status(404).json({ success: false, message: "Transformer not found" });
         }
@@ -233,7 +236,7 @@ router.post('/:id/generate-save', isAuthenticated, async (req, res) => {
         // Also update standard history
         transformer.testHistory = transformer.testHistory || {};
         transformer.testHistory.final_test = {
-            ...transformer.testHistory.final_test,
+            ...transformer.testHistory.final_test?.toObject(),
             status: "In Progress", // Decoupled from stage transition
             tester: testerName,
             polarityResult: payload.polarityResult,
@@ -253,7 +256,7 @@ router.post('/:id/generate-save', isAuthenticated, async (req, res) => {
 
         transformer.markModified('testHistory');
         transformer.markModified('finalReportData');
-        await transformer.save();
+        if (!await saveFinalWrite(transformer, res)) return;
 
         res.json({
             success: true,

@@ -471,7 +471,7 @@ export function CoreTestingForm({
           }
           return {
             date: c.testedAt ? formatDate(new Date(c.testedAt)) : getSystemDate(),
-            coreVendorNo: c.testResults?.vendorCoreNo || c.batchId || '',
+            coreVendorNo: c.testResults?.vendorCoreNo || c.vendorCoreNo || '',
             internalCoreNo: c.coreId,
             value1000: c.testResults?.value1000 || '',
             value3000: c.testResults?.value3000 || '',
@@ -1240,7 +1240,7 @@ export function CoreTestingForm({
 
       const replacementRow: CoreTestRow = {
         date: testData.date || systemDate,
-        coreVendorNo: currentCore.vendorName || testData.vendorCoreNo || usedCore.vendorCoreNo || usedCore.coreVendorNo || failedRow.coreVendorNo || 'STOCK',
+        coreVendorNo: testData.vendorCoreNo || usedCore.vendorCoreNo || usedCore.coreVendorNo || currentCore.vendorName || '',
         internalCoreNo: replacementNo,
         value1000: testData.value1000 || testData.v1000 || '',
         value3000: testData.value3000 || testData.v3000 || '',

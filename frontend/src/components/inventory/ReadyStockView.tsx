@@ -75,6 +75,7 @@ export default function ReadyStockView() {
   // Pagination state
   const [batchPage, setBatchPage] = useState(1);
   const [stockPage, setStockPage] = useState(1);
+  const [clearingHistory, setClearingHistory] = useState(false);
 
   // Debounce search
   useEffect(() => {
@@ -143,7 +144,7 @@ export default function ReadyStockView() {
     Batches: batchesData?.totalCount || 0,
     'Individual Cores': Array.isArray(individualCountData) ? individualCountData.length : (individualCountData?.totalCount || individualCountData?.count || 0),
     Available: analytics?.available || 0,
-    History: (analytics?.used || 0) + (analytics?.reserved || 0)
+    History: (analytics?.historyUsed ?? analytics?.used ?? 0) + (analytics?.reserved || 0)
   };
 
   const filteredBatches: PreTestBatch[] = batchesData?.data || [];
@@ -154,6 +155,17 @@ export default function ReadyStockView() {
     mutateBatches();
     mutateStock();
     mutateIndividualCount();
+  };
+  const clearUsedHistory = async () => {
+    if (clearingHistory) return;
+    setClearingHistory(true);
+    try {
+      const {data} = await axios.post('/ready-transformers/clear-used-history');
+      toast.success(`${data.cleared} used entries cleared. Reserved cores are retained.`);
+      setStockPage(1);
+      await Promise.all([mutateAnalytics(), mutateStock(), mutateIndividualCount()]);
+    } catch {toast.error('Unable to clear used history. Please retry.');}
+    finally {setClearingHistory(false);}
   };
 
   if (view === 'pre-test') {
@@ -354,6 +366,12 @@ export default function ReadyStockView() {
         ))}
       </div>
 
+      {activeTab === 'History' && <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-gray-500">Clear Used entries from this history. Reserved cores and saved test reports are retained.</p>
+        <Button variant="outline" disabled={clearingHistory || !(analytics?.historyUsed ?? analytics?.used)} onClick={() => void clearUsedHistory()}>
+          <Trash2 className="w-4 h-4" />{clearingHistory ? 'Clearing...' : 'Clear used history'}
+        </Button>
+      </div>}
       <div className="relative">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
         <Input 

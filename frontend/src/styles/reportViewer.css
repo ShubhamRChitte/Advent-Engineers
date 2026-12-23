@@ -1,0 +1,32 @@
+/* Screen controls live outside the fixed report sheets. */
+@media screen {
+  .report-detail-page { display: flex; flex-direction: column; height: 100dvh; min-width: 0; overflow: hidden; background: #f9fafb; }
+  .report-detail-header { flex: none; background: white; border-bottom: 1px solid #e2e8f0; }
+  .report-detail-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 1400px; margin: auto; padding: 12px 20px; }
+  .report-detail-toolbar > div:first-child { min-width: 0; flex-wrap: wrap; gap: 8px 16px; }
+  .report-detail-toolbar h1 { overflow-wrap: anywhere; }
+  .report-detail-context { flex-basis: 100%; margin: 0; color: #64748b; font-size: 12px; }
+  .report-detail-main { display: block; flex: 1; min-height: 0; min-width: 0; overflow: auto; scroll-padding-top: 64px; }
+  .report-detail-inner { max-width: 1200px; margin: 0 auto; padding: 0 16px 32px; }
+  .report-detail-layout, .report-detail-stage { display: block; min-width: 0; width: 100%; }
+  .report-detail-tabs { position: sticky; top: 0; z-index: 40; display: flex; gap: 8px; max-width: 100%; overflow-x: auto; margin: 0 0 16px; padding: 12px 0; border-bottom: 1px solid #e2e8f0; background: #f9fafb; isolation: isolate; }
+  .report-detail-tabs .report-detail-tab { flex: 0 0 auto; min-height: 44px; padding: 8px 20px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: #475569; font-size: 14px; font-weight: 600; white-space: nowrap !important; cursor: pointer; }
+  .report-detail-tab:hover { background: #e8f0f8; }
+  .report-detail-tab[aria-selected="true"] { border-color: #cbd5e1; background: white; color: #003a70; box-shadow: 0 1px 3px rgb(15 23 42 / 8%); }
+  .report-detail-content { position: relative; z-index: 0; display: block; min-width: 0; isolation: isolate; }
+  .report-detail-stage .no-print-scroll { display: block; width: 100%; padding: 0; overflow-x: auto; }
+  .report-detail-warning { margin: 12px 0; padding: 12px 16px; border: 1px solid #fcd34d; border-radius: 8px; background: #fffbeb; color: #92400e; font-size: 13px; }
+  .report-detail-warning ul { margin-top: 8px; padding-left: 20px; list-style: disc; }
+}
+@media screen and (max-width: 639px) {
+  .report-detail-toolbar { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
+  .report-detail-toolbar > div { width: 100%; }
+  .report-detail-toolbar h1 { font-size: 16px; }
+  .report-detail-inner { padding-inline: 8px; }
+}
+@media print {
+  .report-detail-header, .report-detail-tabs, .report-detail-warning { display: none !important; }
+  .report-detail-page, .report-detail-main, .report-detail-inner, .report-detail-layout, .report-detail-stage, .report-detail-content { display: block !important; position: static !important; height: auto !important; max-height: none !important; overflow: visible !important; padding: 0 !important; margin: 0 !important; }
+}
+ .report-replacement-layout { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; }
+ .report-replacement-layout select { max-width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: white; color: #0f172a; }

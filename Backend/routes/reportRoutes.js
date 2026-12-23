@@ -2,21 +2,25 @@ const express = require('express');
 const router = express.Router();
 const { TransformerModel } = require("../models/TransformerModel");
 const { HeatingRecordModel } = require("../models/HeatingRecordModel");
+const { isAuthenticated } = require('../middlewares/authMiddleware');
 
-router.get("/api/reports/:id", async (req, res) => {
+router.get("/api/reports/:id", isAuthenticated, async (req, res) => {
   try {
     const { id } = req.params;
     const { stage } = req.query; // Optional: specify stage to get specific readings
+    if (Object.keys(req.query).some(key => key.startsWith('stage[')) || (stage !== undefined && !['core', 'secondary', 'primary', 'final', 'heating', 'pt', 'pt_pretest', 'all'].includes(stage))) {
+      return res.status(400).json({ success: false, message: 'Invalid report stage.' });
+    }
 
     const mongoose = require('mongoose');
     let transformer;
 
     if (mongoose.Types.ObjectId.isValid(id)) {
-      transformer = await TransformerModel.findById(id).populate('orderId');
+      transformer = await TransformerModel.findById(id).populate('orderId').lean();
     }
 
     if (!transformer) {
-      transformer = await TransformerModel.findOne({ uniqueId: id }).populate('orderId');
+      transformer = await TransformerModel.findOne({ uniqueId: id }).populate('orderId').lean();
     }
 
     if (!transformer) {
@@ -74,7 +78,7 @@ router.get("/api/reports/:id", async (req, res) => {
       console.warn("Could not fetch supplementary heating record:", err.message);
     }
 
-    const reportData = transformer.toObject();
+    const reportData = { ...transformer };
     if (heatingRecordFromCollection) {
       reportData.heatingRecordFromCollection = heatingRecordFromCollection;
     }
@@ -111,11 +115,11 @@ router.get("/api/reports/:id", async (req, res) => {
     if (history) {
       if (currentStage === 'final') {
         // For final test, we might use the readings from finalReportData if history results are empty
-        readings = history.metering_results || history.protection_results || history.ps_results || transformer.finalReportData?.readings || [];
+        readings = [history.metering_results, history.protection_results, history.ps_results, transformer.finalReportData?.readings].find(rows => Array.isArray(rows) && rows.length) || [];
       } else if (currentStage === 'pt') {
         readings = transformer.testHistory.pt_test?.readings || [];
       } else {
-        readings = history.metering_results || history.protection_results || history.ps_results || [];
+        readings = [history.metering_results, history.protection_results, history.ps_results].find(rows => Array.isArray(rows) && rows.length) || [];
       }
     }
 
@@ -124,7 +128,7 @@ router.get("/api/reports/:id", async (req, res) => {
       data: {
         ...reportData,
         readings: readings,
-        reportDate: history?.reportDate || history?.timestamp || transformer.finalReportData?.generatedAt || new Date()
+        reportDate: history?.reportDate || history?.timestamp || (currentStage === 'final' ? transformer.finalReportData?.generatedAt : null) || null
       }
     });
   } catch (error) {

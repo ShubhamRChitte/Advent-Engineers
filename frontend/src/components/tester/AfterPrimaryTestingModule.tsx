@@ -1,6 +1,9 @@
 import { useRouteState } from '../../utils/useRouteState';
 import { routeOrder, routeTransformer } from '../../utils/routeData';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import {Button} from '../ui/button';
+import {LoadState} from '../common/LoadState';
+import {ArrowLeft, Printer, LockKeyhole} from 'lucide-react';
 import axios from '@/utils/axiosConfig';
 import { AfterPrimaryOrdersList } from './AfterPrimaryOrdersList';
 import { AfterPrimaryTransformersList, Transformer as AfterPrimaryTransformer } from './AfterPrimaryTransformersList';
@@ -54,6 +57,30 @@ export function AfterPrimaryTestingModule({ userName }: AfterPrimaryTestingModul
   const [selectedCore, setSelectedCore] = useRouteState<CoreConfig | null>("core", null);
   const [selectedPrimary, setSelectedPrimary] = useRouteState<string>("primary-current", "");
   const [selectedSecondary, setSelectedSecondary] = useRouteState<string>("secondary-current", "");
+  const [liveUnit, setLiveUnit] = useState<any>(null);
+  const [stageError, setStageError] = useState(false);
+  const [retryStage, setRetryStage] = useState(0);
+  const stageChecked = !!liveUnit && liveUnit.uniqueId === selectedTransformer?.uniqueId;
+  const reportReadOnly = stageChecked && liveUnit.currentStage !== 'primary';
+
+  useEffect(() => {
+    if (currentView !== 'report' || !selectedTransformer?.uniqueId) { setLiveUnit(null); return; }
+    let disposed = false;
+    let verified = false;
+    const refreshStage = async () => {
+      try {
+        const {data} = await axios.get('/transformers/' + encodeURIComponent(selectedTransformer.uniqueId));
+        if (!disposed) { verified = true; setLiveUnit(data); setStageError(false); }
+      } catch {
+        if (!disposed && !verified) setStageError(true);
+      }
+    };
+    void refreshStage();
+    const refresh = () => { if (document.visibilityState === 'visible') void refreshStage(); };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { disposed = true; window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
+  }, [currentView, selectedTransformer?.uniqueId, retryStage]);
 
   // ── CT Delay Timer (after_primary: coreCount drives 5min vs 20min) ────────
   const apCoreCount = (selectedTransformer as any)?.cores?.length
@@ -67,7 +94,7 @@ export function AfterPrimaryTestingModule({ userName }: AfterPrimaryTestingModul
     testerName:    userName || 'After-Primary Tester',
     role:          'after-primary-tester',
     coreCount:     apCoreCount,
-    enabled:       !!selectedTransformer && currentView !== 'orders' && currentView !== 'transformers'
+    enabled:       !!selectedTransformer && currentView === 'report' && stageChecked && !reportReadOnly && !stageError
   });
 
   const handleStartTesting = (order: any) => {
@@ -153,6 +180,11 @@ export function AfterPrimaryTestingModule({ userName }: AfterPrimaryTestingModul
 
     // Report View - Route to correct report based on core type
     if (currentView === 'report' && selectedTransformer && selectedCore) {
+      if (stageError || !stageChecked) return <div>
+        <Button variant="outline" onClick={handleBackToTransformers}>Back to Transformers</Button>
+        <LoadState loading={!stageError} error={stageError} onRetry={() => setRetryStage(value => value + 1)} subject="current testing stage" />
+      </div>;
+      const reportTransformer = {...selectedTransformer, currentStage: liveUnit.currentStage, testHistory: liveUnit.testHistory};
       const testerName = userName || 'Primary Tester';
 
       // Find if there is a next core for this transformer
@@ -183,13 +215,13 @@ export function AfterPrimaryTestingModule({ userName }: AfterPrimaryTestingModul
         setSelectedSecondary(String(secondaryVal));
       } : undefined;
 
-      const reportKey = `${selectedTransformer.uniqueId}-${selectedCore.coreId}`;
+      const reportKey = `${selectedTransformer.uniqueId}-${selectedCore.coreId}-${liveUnit.currentStage}`;
 
       if (selectedCore.coreType === 'metering') {
         return (
           <AfterPrimaryMeteringReport
             key={reportKey}
-            transformer={selectedTransformer}
+            transformer={reportTransformer}
             core={selectedCore}
             testerName={testerName}
             onBack={handleBackToTransformers}
@@ -208,7 +240,7 @@ export function AfterPrimaryTestingModule({ userName }: AfterPrimaryTestingModul
         return (
           <AfterPrimaryPSReport
             key={reportKey}
-            transformer={selectedTransformer}
+            transformer={reportTransformer}
             core={selectedCore}
             testerName={testerName}
             onBack={handleBackToTransformers}
@@ -227,7 +259,7 @@ export function AfterPrimaryTestingModule({ userName }: AfterPrimaryTestingModul
         return (
           <AfterPrimaryProtectionReport
             key={reportKey}
-            transformer={selectedTransformer}
+            transformer={reportTransformer}
             core={selectedCore}
             testerName={testerName}
             onBack={handleBackToTransformers}
@@ -250,7 +282,22 @@ export function AfterPrimaryTestingModule({ userName }: AfterPrimaryTestingModul
   return (
     <>
     <div className="space-y-6">
-      {(currentView === 'report') && (
+      {currentView === 'report' && reportReadOnly && !stageError && <div className="space-y-3 print:hidden">
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" onClick={handleBackToTransformers}><ArrowLeft className="h-4 w-4" />Back to Transformers</Button>
+          <p className="text-sm text-gray-600 flex items-center gap-2"><LockKeyhole className="h-4 w-4" />Approved Primary report - read only</p>
+          <Button variant="outline" onClick={() => window.print()}><Printer className="h-4 w-4" />Print</Button>
+        </div>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Approved report cores">
+          {selectedTransformer?.cores.map(core => <Button key={core.coreNumber} variant={selectedCore?.coreNumber === core.coreNumber ? 'default' : 'outline'} onClick={() => {
+            setSelectedCore(core);
+            const config = selectedOrder?.coreDetails?.[core.coreNumber - 1];
+            setSelectedPrimary(String(config?.primaryCurrent || selectedOrder?.primaryCurrents?.[0] || selectedOrder?.ratio?.[0]?.split('/')[0] || ''));
+            setSelectedSecondary(String(config?.secondaryCurrent || selectedOrder?.ratedSecondaryCurrent || '1'));
+          }}>Core {core.coreNumber}: {core.coreType === 'ps' ? 'PS' : core.coreType}</Button>)}
+        </div>
+      </div>}
+      {(currentView === 'report' && stageChecked && !reportReadOnly && !stageError) && (
         <CTTimerBadge timeLeftMs={ctTimeLeftMs} isOverdue={ctIsOverdue} expectedMinutes={ctExpectedMinutes} title="Primary Testing" />
       )}
       {renderView()}

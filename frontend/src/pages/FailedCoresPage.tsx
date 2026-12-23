@@ -1,5 +1,6 @@
 import { FailedCoresManager } from '../components/testing/FailedCoresManager';
 import useSWR from 'swr';
+import {useEffect} from 'react';
 import axios from '@/utils/axiosConfig';
 import { Loader2 } from 'lucide-react';
 import { FailedCoreSummaryReport } from '../components/testing/FailedCoreSummaryReport';
@@ -13,6 +14,11 @@ export function FailedCoresPage() {
     );
 
     const failedCores = data?.success ? data.data : [];
+    useEffect(() => {
+        const refresh = () => {void mutate();};
+        window.addEventListener('failures-updated', refresh);
+        return () => window.removeEventListener('failures-updated', refresh);
+    }, [mutate]);
 
     if (isLoading) {
         return (

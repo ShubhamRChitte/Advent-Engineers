@@ -1,5 +1,7 @@
+import { findReportRatio } from '../../utils/reportValues';
 import { LoadState } from '../common/LoadState';
 import { useSaveBeforeLeave } from '../../utils/useSaveBeforeLeave';
+import { canLeave } from '../../utils/useRouteState';
 import { ResponsiveReport } from '../common/ResponsiveReport';
 import { formatVoltage } from '@/utils/formatVoltage';
 import { machineRatioIndex } from '@/utils/machineReadings';
@@ -54,8 +56,9 @@ interface SecondaryProtectionReportProps {
   isFailedCore?: boolean;
   retestHistory?: any[];
   isUnified?: boolean;
-  onNext?: (() => void) | undefined;
-  onPrev?: (() => void) | undefined;
+  onNext?: (savedCoreId?: string) => void | Promise<void>;
+  onPrev?: (savedCoreId?: string) => void | Promise<void>;
+  onCoreChange?: (coreId: string) => void;
 }
 
 interface ProtectionTestRow {
@@ -156,7 +159,8 @@ export function SecondaryProtectionReport({
   retestHistory,
   isUnified = false,
   onNext,
-  onPrev
+  onPrev,
+  onCoreChange
 }: SecondaryProtectionReportProps) {
   const coreIndex = (coreNumber && coreNumber > 0) ? (coreNumber - 1) :
     (!isNaN(parseInt(coreId.replace(/[^0-9]/g, ''))) ? parseInt(coreId.replace(/[^0-9]/g, '')) - 1 : 0);
@@ -169,6 +173,7 @@ export function SecondaryProtectionReport({
 
   const printRef = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState(false);
+  const saveInProgress = useRef(false);
   const [loadingResults, setLoadingResults] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [reload, setReload] = useState(0);
@@ -362,7 +367,7 @@ export function SecondaryProtectionReport({
     const fetchLatestData = async () => {
       setLoadError(false);
       setLoadingResults(true);
-      const targetCoreId = coreId || selectedCoreId;
+      const targetCoreId = selectedCoreId || coreId;
       try {
         const initialBlank = ratiosToUse.map((ratio: string) => ({
           ratio,
@@ -398,12 +403,12 @@ export function SecondaryProtectionReport({
                 const safeStr = (val: any) => (val !== undefined && val !== null) ? String(val) : '';
                 return {
                   ...row,
-                  ratioError100: safeStr(saved.ratioError100 || saved.ratioError),
+                  ratioError100: safeStr(saved.ratioError100 ?? saved.ratioError),
                   phaseError: safeStr(saved.phaseError),
                   resistance: safeStr(saved.resistance),
                   alf: safeStr(saved.alf),
-                  secondaryLimitingVoltage: safeStr(saved.secondaryLimitingVoltage || saved.secondaryLimitingVtg),
-                  excitationCurrent: safeStr(saved.excitationCurrent || saved.excitingCurrent),
+                  secondaryLimitingVoltage: safeStr(saved.secondaryLimitingVoltage ?? saved.secondaryLimitingVtg),
+                  excitationCurrent: safeStr(saved.excitationCurrent ?? saved.excitingCurrent),
                   compositeError: safeStr(saved.compositeError)
                 };
               }
@@ -418,7 +423,7 @@ export function SecondaryProtectionReport({
         const order = propOrder || transformer.fullOrder || transformer.orderId;
         const orderId = order?._id || order;
 
-        if (stage === 'secondary' && targetCoreId && targetCoreId.trim() !== '') {
+        if (!readOnly && stage === 'secondary' && targetCoreId && targetCoreId.trim() !== '') {
           try {
             const res = await axios.get(`/secondary-core-tests/protection/${targetCoreId}${orderId ? `?orderId=${orderId}` : ''}`, { withCredentials: true });
             if (isCancelled) return;
@@ -464,7 +469,7 @@ export function SecondaryProtectionReport({
           }
         }
 
-        const res = await axios.get(`/transformers/${transformer.uniqueId}`, { withCredentials: true });
+        const res = readOnly ? {data: {data: transformer}} : await axios.get(`/transformers/${transformer.uniqueId}`, { withCredentials: true });
         if (isCancelled) return;
         const freshTransformer = res.data.data || res.data;
 
@@ -491,6 +496,7 @@ export function SecondaryProtectionReport({
           const id = String(res.internalCoreNo || res.coreId || '').trim();
           const target = String(targetId || '').trim();
           if (!id || !target) return false;
+          if (readOnly) return id === target;
           if (id === target || id.endsWith(target) || target.endsWith(id)) return true;
           if (coreNumber) {
             const suffix = `-${String(coreNumber).padStart(3, '0')}`;
@@ -521,8 +527,8 @@ export function SecondaryProtectionReport({
 
         if (myResults.length > 0) {
           setTestResults(() => initialBlank.map((row: ProtectionTestRow, index: number) => {
-            let saved = myResults.find((r: any) => r.ratioValue === row.ratio || r.ratio === row.ratio);
-            if (!saved && myResults[index]) {
+            let saved = findReportRatio<any>(myResults, row.ratio, ratiosToUse.length === 1);
+            if (!saved && !readOnly && myResults[index]) {
               saved = myResults[index];
             }
             if (!saved && ratiosToUse.length === 1) {
@@ -788,9 +794,11 @@ export function SecondaryProtectionReport({
   };
 
   const markSaved = useSaveBeforeLeave(testResults, () => handleDatabaseSave(false), !readOnly && !loadingResults && !loadError, saving);
-  const handleDatabaseSave = async (isApprove: boolean = false) => {
+  const handleDatabaseSave = async (isApprove: boolean = false, refreshAfterSave = true) => {
     if (readOnly) return true;
-    if (loadingResults) return false;
+    if (loadingResults || saveInProgress.current) return false;
+    if (!selectedCoreId.trim()) { toast.error('Select a core before saving.'); return false; }
+    saveInProgress.current = true;
     setSaving(true);
     console.log("handleDatabaseSave: STARTED (Protection)");
     try {
@@ -826,7 +834,7 @@ export function SecondaryProtectionReport({
       console.log("handleDatabaseSave: protectionResults built", protectionResults);
 
       const payload = {
-        uniqueId: transformer.uniqueId,
+        uniqueId: (transformer as any).isDummy ? selectedCoreId : transformer.uniqueId,
         orderId: typeof transformer.orderId === 'object' && transformer.orderId ? (transformer.orderId as any)._id : transformer.orderId,
         loginType: `${stage}_login`, // Consistent with your schema path
         tester: testerName,
@@ -882,23 +890,24 @@ export function SecondaryProtectionReport({
       if (onCompleteTimer) await onCompleteTimer();
 
       console.log("handleDatabaseSave: Response received", response);
-      if (onRefresh) onRefresh();
+      markSaved();
+      if (onRefresh && refreshAfterSave && (!isApprove || !onNext)) onRefresh();
 
       if (isApprove) {
         setSecondaryTestedCores(prev => [...new Set([...prev, selectedCoreId])]);
         toast.success("Protection Core Approved successfully!");
-        if (onNext) onNext(); else onBack();
+        if (onNext) await onNext(selectedCoreId); else onBack();
       } else {
         toast.success("Protection data saved to database successfully!");
       }
 
-      markSaved();
       return true;
     } catch (error) {
       console.error("handleDatabaseSave: ERROR CAUGHT", error);
       toast.error("Failed to save protection data.");
       return false;
     } finally {
+      saveInProgress.current = false;
       setSaving(false);
     }
   };
@@ -1188,8 +1197,8 @@ export function SecondaryProtectionReport({
                   variant="outline" 
                   size="sm" 
                   onClick={async () => {
-                    if (!readOnly && !await handleDatabaseSave(false)) return;
-                    onPrev();
+                    if (!readOnly && !await handleDatabaseSave(false, false)) return;
+                    await onPrev(selectedCoreId);
                   }}
                   disabled={saving || loadingResults || !onPrev}
                   className="gap-2 border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold disabled:opacity-50"
@@ -1227,8 +1236,8 @@ export function SecondaryProtectionReport({
                   variant="default" 
                   size="sm" 
                   onClick={async () => {
-                    if (!readOnly && !await handleDatabaseSave(false)) return;
-                    onNext();
+                    if (!readOnly && !await handleDatabaseSave(false, false)) return;
+                    await onNext(selectedCoreId);
                   }} 
                   disabled={saving || loadingResults}
                   className="gap-2 bg-[#003a70] hover:bg-[#002a50] text-white font-medium"
@@ -1301,6 +1310,8 @@ export function SecondaryProtectionReport({
                 <div className="relative flex-1">
                   <button
                     type="button"
+                    aria-label="Selected core ID"
+                    disabled={saving || loadingResults || stage === 'primary'}
                     onClick={() => setIsSelectOpen(!isSelectOpen)}
                     className="w-full p-2 text-xs font-bold rounded border border-gray-300 bg-white text-blue-800 text-left flex justify-between items-center focus:outline-none focus:ring-1 focus:ring-blue-500"
                   >
@@ -1352,8 +1363,9 @@ export function SecondaryProtectionReport({
                               <button
                                 key={id}
                                 type="button"
-                                onClick={() => {
-                                  setSelectedCoreId(id);
+                                onClick={async () => {
+                                  if (!await canLeave()) return;
+                                  if (onCoreChange) onCoreChange(id); else setSelectedCoreId(id);
                                   setIsSelectOpen(false);
                                   setSelectSearch('');
                                 }}

@@ -307,12 +307,8 @@ export function FinalTransformersList({ order, onStartTest, onBack, onApprove }:
           const hasFailures = checkFailures();
           const isFilled = comprehensiveComplete && coresComplete;
           
-          // Strict completion: Must have 'Completed' status or all fields + core tests
-          const isFullyComplete = finalHistory.status === 'Completed';
-
           if (t.currentStage === 'final') {
-            if (isFullyComplete) status = 'completed';
-            else if (isFilled) status = 'ready-for-approval'; 
+            if (isFilled) status = 'ready-for-approval';
             else if (finalHistory.status === 'In Progress' || finalHistory.tester) status = 'in-progress';
             else status = '';
           } else if (t.currentStage === 'shipped' || t.currentStage === 'completed') {

@@ -28,10 +28,61 @@ test('login preserves the password when toggling visibility and announces failur
   await expect(page.getByRole('alert')).toBeVisible();
 });
 
+test('saved employee filters can be cleared without logging out', async ({ page }) => {
+  await loginViaUI(page, 'ADM001');
+  await adminPage(page, 'Database & Admin', 'Employees', 'Employee Management');
+  const allEmployees = await api(page.request, 'get', '/auth/all-employees?paginated=true&limit=20&status=all');
+  const rows = page.locator('tbody tr');
+  const search = page.getByLabel('Search employees', {exact: true});
+  const status = page.getByRole('combobox', {name: 'Employee status', exact: true});
+  const clear = page.getByRole('button', {name: 'Clear filters', exact: true});
+  await expect(rows).toHaveCount(allEmployees.users.length);
+
+  await search.fill('ADM001');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('ADM001');
+  await expect(page.getByText('Showing 1 of 1 matching employees.', {exact: true})).toBeVisible();
+  await expect(page).toHaveURL(/employee-search=ADM001/);
+
+  const queries = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/auth/all-employees')) queries.push(url.searchParams.get('search'));
+  });
+  await page.reload();
+  await expect(search).toHaveValue('ADM001');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('ADM001');
+  expect(queries.length).toBeGreaterThan(0);
+  expect(queries.every(value => value === 'ADM001')).toBe(true);
+
+  await clear.click();
+  await expect(search).toHaveValue('');
+  await expect(status).toHaveText('All statuses');
+  await expect(rows).toHaveCount(allEmployees.users.length);
+  await expect(page.getByText('Showing ' + allEmployees.users.length + ' of ' + allEmployees.totalCount + ' employees.', {exact: true})).toBeVisible();
+  await expect(clear).toHaveCount(0);
+  await expect.poll(() => new URL(page.url()).searchParams.get('employee-search')).toBe('');
+
+  await search.fill('ADM001');
+  await status.click();
+  await page.getByRole('option', {name: 'Inactive', exact: true}).click();
+  await expect(page.getByText('No employees match your filters.', {exact: true})).toBeVisible();
+  await clear.click();
+  await expect(search).toHaveValue('');
+  await expect(status).toHaveText('All statuses');
+  await expect(rows).toHaveCount(allEmployees.users.length);
+  await page.reload();
+  await expect(search).toHaveValue('');
+  await expect(status).toHaveText('All statuses');
+  await expect(rows).toHaveCount(allEmployees.users.length);
+  await expect(page.getByRole('button', {name: /log ?out/i})).toBeVisible();
+});
+
 test('employee filters, a wider employee form and vendor search give useful feedback', async ({ page }) => {
   await loginViaUI(page, 'ADM001');
   await adminPage(page, 'Database & Admin', 'Employees', 'Employee Management');
-  await page.getByRole('textbox', {name: 'Search employees', exact: true}).fill('Secondary Tester One');
+  await page.getByRole('searchbox', {name: 'Search employees', exact: true}).fill('Secondary Tester One');
   await expect(page.locator('tbody tr')).toHaveCount(1);
   await expect(page.locator('tbody')).toContainText('SEC001');
   await page.getByRole('combobox', {name: 'Employee status'}).click();

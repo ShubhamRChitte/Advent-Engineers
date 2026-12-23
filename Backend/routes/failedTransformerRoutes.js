@@ -6,6 +6,7 @@ const { FailedTransformerModel } = require('../models/FailedTransformerModel');
 const { escapeRegExp } = require('../utils/regexHelper');
 const { OrderModel } = require('../models/OrderModel');
 const { isAuthenticated } = require('../middlewares/authMiddleware');
+const {transformerFailureQuery, transformerFailures} = require('../utils/failureQueues');
 
 // POST /api/failed-transformers
 router.post('/', isAuthenticated, async (req, res) => {
@@ -197,53 +198,7 @@ router.post('/', isAuthenticated, async (req, res) => {
 // GET /api/failed-transformers
 router.get('/', isAuthenticated, async (req, res) => {
     try {
-        const { reportedBy, stage, status, search } = req.query;
-        const query = {};
-
-        if (reportedBy) {
-            query.reportedBy = reportedBy;
-        }
-        if (stage) {
-            if (stage.includes(',')) {
-                query.stage = { $in: stage.split(',') };
-            } else {
-                query.stage = stage;
-            }
-        }
-        if (status) {
-            query.status = status;
-        }
-
-        // Non-admin users only see failed transformers reported by them, EXCEPT for SECONDARY_TESTING/PRIMARY_TESTING/FINAL_TESTING/PT_PRETEST_TESTING/PT_TESTING stages where they see all failures
-        const user = req.user;
-        const isAdmin = user.role === 'admin' || user.designation === 'Admin' || ['Management', 'Office', 'Admin'].includes(user.department);
-        const isExcludedStage = stage && (
-            stage.includes("SECONDARY_TESTING") || 
-            stage.includes("PRIMARY_TESTING") || 
-            stage.includes("FINAL_TESTING") ||
-            stage.includes("PT_PRETEST_TESTING") ||
-            stage.includes("PT_TESTING")
-        );
-        if (!isAdmin && !isExcludedStage) {
-            const namesToCheck = [user.name, user.fullName].filter(Boolean);
-            query.reportedBy = { $in: namesToCheck };
-        }
-
-        if (search) {
-            const searchRegex = new RegExp(escapeRegExp(search), 'i');
-            query.$or = [
-                { transformerUniqueId: searchRegex },
-                { jobNumber: searchRegex },
-                { clientName: searchRegex },
-                { failureReason: searchRegex }
-            ];
-        }
-
-        const list = await FailedTransformerModel.find(query)
-            .populate('transformerId')
-            .populate('orderId')
-            .sort({ createdAt: -1 })
-            .lean();
+        const list = await transformerFailures(transformerFailureQuery(req.user, req.query));
 
         res.status(200).json({
             success: true,
@@ -258,23 +213,8 @@ router.get('/', isAuthenticated, async (req, res) => {
 // GET /api/failed-transformers/count
 router.get('/count', isAuthenticated, async (req, res) => {
     try {
-        const { stage } = req.query;
-        let stageFilter;
-
-        if (stage) {
-            // Support comma-separated stage values
-            stageFilter = stage.includes(',') ? { $in: stage.split(',') } : stage;
-        } else {
-            // Default: CT stages
-            stageFilter = { $in: ["SECONDARY_TESTING", "PRIMARY_TESTING", "FINAL_TESTING"] };
-        }
-
-        const query = {
-            stage: stageFilter,
-            status: "FAILED"
-        };
-        
-        const count = await FailedTransformerModel.countDocuments(query);
+        const active = await transformerFailures(transformerFailureQuery(req.user, {...req.query, status: 'FAILED'}));
+        const count = active.length;
         res.status(200).json({
             success: true,
             count
@@ -517,6 +457,7 @@ router.put('/:id/status', isAuthenticated, async (req, res) => {
                     if (order) {
                         order.currentStage = 'primary';
                         await order.save();
+                        await require('../utils/secondaryCompletion').reconcileSecondary(order._id);
                     }
                 }
             }
@@ -726,6 +667,11 @@ router.put('/:id/replace-core', isAuthenticated, async (req, res) => {
         const typeLower = (coreType || '').toLowerCase();
         if (!transformer.testHistory) transformer.testHistory = {};
         if (!transformer.testHistory.secondary_test) transformer.testHistory.secondary_test = {};
+        const slots = transformer.testHistory.secondary_test.coreAssignments;
+        if (Array.isArray(slots)) {
+            const slot = slots.find(slot => slot.coreNumber === Number(coreNumber) && slot.coreType === typeLower && (!oldCoreId || slot.coreId === oldCoreId));
+            if (slot) slot.coreId = newCoreId;
+        }
 
         if (typeLower === 'metering') {
             transformer.meteringCoreId = newCoreId;
@@ -797,17 +743,19 @@ router.put('/:id/replace-core', isAuthenticated, async (req, res) => {
                 : 'SECONDARY_TEST';
 
             const order = await OrderModel.findById(failedRecord.orderId);
+            const originalRow = (Array.isArray(order?.reportData) ? order.reportData : []).flatMap(group => group.tableData || []).find(row => row.internalCoreNo === coreIdToRecord);
+            const originalCore = await require('../models/ReadyTransformerModel').findOne({coreId: coreIdToRecord}).lean();
+            const originalVendor = originalRow?.vendorCoreNo || (originalCore && require('../utils/coreReportSnapshot').readyVendor(originalCore)) || 'Not recorded';
 
             await FailedCoreModel.findOneAndUpdate(
-                { $or: [{ internalCoreNo: coreIdToRecord }, { coreId: coreIdToRecord }] },
+                { internalCoreNo: coreIdToRecord },
                 {
                     orderId: failedRecord.orderId,
                     orderNumber: order ? (order.orderNumber || order.jobId) : failedRecord.jobNumber,
                     jobId: failedRecord.jobNumber || (order ? order.jobId : ''),
                     clientName: failedRecord.clientName || (order ? order.clientName : ''),
                     internalCoreNo: coreIdToRecord,
-                    coreId: coreIdToRecord,
-                    vendorCoreNo: coreIdToRecord,
+                    vendorCoreNo: originalVendor,
                     coreType: mappedCoreType,
                     vendorName: order ? (order.vendorName || "SECONDARY TEST") : "SECONDARY TEST",
                     failureReason: failedRecord.failureReason || `Core ${coreNumber} replaced during ${failedRecord.stage || 'testing'} on transformer ${failedRecord.transformerUniqueId}`,

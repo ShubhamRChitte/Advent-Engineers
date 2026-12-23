@@ -70,6 +70,8 @@ const ReadyTransformerSchema = new mongoose.Schema({
     ref: "Order",
     default: null
   },
+  historyClearedAt: {type: Date, default: null},
+  historyClearedBy: {type: mongoose.Schema.Types.ObjectId, ref: 'User'},
   usedInReplacementOf: {
     type: String, // failed coreId
     default: null

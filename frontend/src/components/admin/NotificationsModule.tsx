@@ -55,7 +55,7 @@ export function NotificationsModule({ onNavigateToOrder, isActive }: Notificatio
         const newNotifications = response.data.notifications;
         
         setNotifications(prev => {
-          if (prev.length === newNotifications.length && prev[0]?._id === newNotifications[0]?._id) {
+          if (prev.length === newNotifications.length && prev.every((notification, index) => notification._id === newNotifications[index]._id && notification.isRead === newNotifications[index].isRead)) {
             return prev;
           }
           return newNotifications;
@@ -72,6 +72,8 @@ export function NotificationsModule({ onNavigateToOrder, isActive }: Notificatio
 
   useEffect(() => {
     fetchNotifications();
+    const refresh = () => { void fetchNotifications(true); };
+    window.addEventListener('notifications-updated', refresh);
 
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible' && isActive) {
@@ -79,7 +81,7 @@ export function NotificationsModule({ onNavigateToOrder, isActive }: Notificatio
       }
     }, 10000);
 
-    return () => clearInterval(interval);
+    return () => { clearInterval(interval); window.removeEventListener('notifications-updated', refresh); };
   }, [fetchNotifications, isActive]);
 
   const handleMarkAllRead = async () => {

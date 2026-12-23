@@ -20,44 +20,25 @@ export function SecondaryReportView({
     onTabChange
 }: SecondaryReportViewProps) {
     const history = transformer.testHistory?.[`${stage}_test` as keyof typeof transformer.testHistory];
+    const unidentifiedReadings = ['metering', 'protection', 'ps'].some(type => {
+        const rows = history?.[`${type}_results`];
+        return Array.isArray(rows) && rows.some((row: any) => !row?.internalCoreNo && !row?.coreId);
+    });
     
-    const filterPendingIfValidExists = (cores: string[]) => {
-        const validCores = cores.filter(c => !c.toLowerCase().includes('pending'));
-        return validCores.length > 0 ? validCores : cores;
-    };
-
-    // Extract core IDs per type for the current stage (with fallback to all stages if current stage has none)
+    // A stage report uses only the cores recorded for that stage.
     const extractCoreIds = (type: 'metering' | 'protection' | 'ps') => {
         const seen = new Set<string>();
         const currentStageHistory = transformer.testHistory?.[`${stage}_test` as keyof typeof transformer.testHistory] as any;
         if (currentStageHistory) {
-            if (currentStageHistory[`${type}CoreId`]) {
-                seen.add(currentStageHistory[`${type}CoreId`]);
-            }
             const results = currentStageHistory[`${type}_results`] || [];
+            if (!Array.isArray(results) || results.length === 0) return [];
             results.forEach((r: any) => {
-                const id = r.internalCoreNo || r.coreId;
+                const id = r?.internalCoreNo || r?.coreId;
                 if (id) seen.add(id);
             });
         }
 
-        if (seen.size === 0) {
-            const stages = ['secondary', 'primary', 'final'];
-            stages.forEach(st => {
-                const stageHistory = transformer.testHistory?.[`${st}_test` as keyof typeof transformer.testHistory] as any;
-                if (stageHistory) {
-                    if (stageHistory[`${type}CoreId`]) {
-                        seen.add(stageHistory[`${type}CoreId`]);
-                    }
-                    const results = stageHistory[`${type}_results`] || [];
-                    results.forEach((r: any) => {
-                        const id = r.internalCoreNo || r.coreId;
-                        if (id) seen.add(id);
-                    });
-                }
-            });
-        }
-        return filterPendingIfValidExists(Array.from(seen).filter(Boolean));
+        return Array.from(seen).filter(Boolean);
     };
 
     // Find the correct core indices and counts from order details
@@ -68,25 +49,9 @@ export function SecondaryReportView({
     const protectionCoreIndex = coreDetails.findIndex((c: any) => c.coreType === 'Protection');
     const psCoreIndex = coreDetails.findIndex((c: any) => c.coreType === 'PS');
 
-    const expectedMeteringCount = coreDetails.filter((c: any) => c.coreType === 'Metering').length || 1;
-    const expectedProtectionCount = coreDetails.filter((c: any) => c.coreType === 'Protection').length || 1;
-    const expectedPSCount = coreDetails.filter((c: any) => c.coreType === 'PS').length || 1;
-
-    let uniqueMeteringCores = extractCoreIds('metering');
-    if (uniqueMeteringCores.length > expectedMeteringCount) {
-        uniqueMeteringCores = uniqueMeteringCores.slice(-expectedMeteringCount);
-    }
-
-    let uniqueProtectionCores = extractCoreIds('protection');
-    if (uniqueProtectionCores.length > expectedProtectionCount) {
-        uniqueProtectionCores = uniqueProtectionCores.slice(-expectedProtectionCount);
-    }
-
-    let uniquePSCores = extractCoreIds('ps');
-    if (uniquePSCores.length > expectedPSCount) {
-        uniquePSCores = uniquePSCores.slice(-expectedPSCount);
-    }
-
+    const uniqueMeteringCores = extractCoreIds('metering');
+    const uniqueProtectionCores = extractCoreIds('protection');
+    const uniquePSCores = extractCoreIds('ps');
     // Determine which tabs have data
     const hasMetering = uniqueMeteringCores.length > 0;
     const hasProtection = uniqueProtectionCores.length > 0;
@@ -130,7 +95,7 @@ export function SecondaryReportView({
 
     if (availableTypes.length === 0) {
         return (
-            <div className="p-12 text-center text-gray-500 bg-white rounded-lg shadow-sm border">
+            <div role="alert" className="p-12 text-center text-gray-500 bg-white rounded-lg shadow-sm border">
                 <p className="text-lg font-medium">No {stage} test data found.</p>
                 <p className="text-sm mt-1">Testing might still be in progress or data was not saved.</p>
             </div>
@@ -138,9 +103,9 @@ export function SecondaryReportView({
     }
 
     return (
-        <div className="space-y-6">
+        <div className="report-detail-layout">
             {/* Professional Tabs (Hidden in Print) */}
-            <div className="flex items-center gap-2 mb-4 no-print overflow-x-auto pt-2 pb-2 print:hidden bg-gray-50/95 backdrop-blur-sm sticky top-0 z-40">
+            <div role="tablist" aria-label="Stage report core types" className="report-detail-tabs no-print">
                 {availableTypes.map((type) => {
                     const isSelected = activeTab === type;
                     // Show count badge for multi-core types
@@ -152,13 +117,7 @@ export function SecondaryReportView({
                         <button
                             key={type}
                             onClick={() => setActiveTab(type)}
-                            className={`
-                                px-8 py-3 rounded-t-xl font-semibold text-sm transition-all border-b-4 whitespace-nowrap relative
-                                ${isSelected
-                                    ? 'bg-white border-[#003a70] text-[#003a70] shadow-[0_-4px_10px_rgba(0,0,0,0.05)]'
-                                    : 'bg-gray-100 border-transparent text-gray-500 hover:bg-gray-200 hover:text-gray-700'
-                                }
-                            `}
+                            type="button" role="tab" aria-selected={isSelected} className="report-detail-tab"
                         >
                             {type === 'QA' ? 'QA Test' : `${type} Test`}
                             {coreCount > 1 && (
@@ -174,8 +133,9 @@ export function SecondaryReportView({
                 })}
             </div>
 
+            {unidentifiedReadings && <p role="alert" className="report-detail-warning no-print">Some saved readings are missing their core identifier. Printing is unavailable until those records are corrected.</p>}
             {/* Report Content Container */}
-            <div className="bg-white rounded-b-xl shadow-2xl border-none overflow-hidden print:shadow-none print:bg-white">
+            <div className="report-detail-content">
                 
                 {/* METERING: Render one report block per unique core */}
                 {activeTab === 'Metering' && (
@@ -191,10 +151,11 @@ export function SecondaryReportView({
                                         </div>
                                     )}
                                     <SecondaryMeteringReport
+                                        key={transformer.uniqueId + ":" + stage + ":" + coreId}
                                         transformer={transformer}
-                                        coreNumber={meteringCoreIndex !== -1 ? meteringCoreIndex + 1 : idx + 1}
+                                        coreNumber={coreDetails.map((core: any, index: number) => core.coreType === 'Metering' ? index + 1 : null).filter(Boolean)[idx] || idx + 1}
                                         coreId={coreId}
-                                        testerName={history?.tester || 'Verified Administrator'}
+                                        testerName={history?.tester || 'Not recorded'}
                                         onBack={onBack}
                                         readOnly={true}
                                         stage={stage}
@@ -206,7 +167,7 @@ export function SecondaryReportView({
                                 transformer={transformer}
                                 coreNumber={meteringCoreIndex !== -1 ? meteringCoreIndex + 1 : undefined}
                                 coreId={history?.metering_results?.[0]?.internalCoreNo || history?.metering_results?.[0]?.coreId || "Metering Core"}
-                                testerName={history?.tester || 'Verified Administrator'}
+                                testerName={history?.tester || 'Not recorded'}
                                 onBack={onBack}
                                 readOnly={true}
                                 stage={stage}
@@ -229,10 +190,11 @@ export function SecondaryReportView({
                                         </div>
                                     )}
                                     <SecondaryProtectionReport
+                                        key={transformer.uniqueId + ":" + stage + ":" + coreId}
                                         transformer={transformer}
-                                        coreNumber={protectionCoreIndex !== -1 ? protectionCoreIndex + 1 : idx + 1}
+                                        coreNumber={coreDetails.map((core: any, index: number) => core.coreType === 'Protection' ? index + 1 : null).filter(Boolean)[idx] || idx + 1}
                                         coreId={coreId}
-                                        testerName={history?.tester || 'Verified Administrator'}
+                                        testerName={history?.tester || 'Not recorded'}
                                         onBack={onBack}
                                         readOnly={true}
                                         stage={stage}
@@ -244,7 +206,7 @@ export function SecondaryReportView({
                                 transformer={transformer}
                                 coreNumber={protectionCoreIndex !== -1 ? protectionCoreIndex + 1 : undefined}
                                 coreId={history?.protection_results?.[0]?.internalCoreNo || history?.protection_results?.[0]?.coreId || "Protection Core"}
-                                testerName={history?.tester || 'Verified Administrator'}
+                                testerName={history?.tester || 'Not recorded'}
                                 onBack={onBack}
                                 readOnly={true}
                                 stage={stage}
@@ -267,10 +229,11 @@ export function SecondaryReportView({
                                         </div>
                                     )}
                                     <SecondaryPSReport
+                                        key={transformer.uniqueId + ":" + stage + ":" + coreId}
                                         transformer={transformer}
-                                        coreNumber={psCoreIndex !== -1 ? psCoreIndex + 1 : idx + 1}
+                                        coreNumber={coreDetails.map((core: any, index: number) => core.coreType === 'PS' ? index + 1 : null).filter(Boolean)[idx] || idx + 1}
                                         coreId={coreId}
-                                        testerName={history?.tester || 'Verified Administrator'}
+                                        testerName={history?.tester || 'Not recorded'}
                                         onBack={onBack}
                                         readOnly={true}
                                         stage={stage}
@@ -282,7 +245,7 @@ export function SecondaryReportView({
                                 transformer={transformer}
                                 coreNumber={psCoreIndex !== -1 ? psCoreIndex + 1 : undefined}
                                 coreId={history?.ps_results?.[0]?.internalCoreNo || history?.ps_results?.[0]?.coreId || "PS Core"}
-                                testerName={history?.tester || 'Verified Administrator'}
+                                testerName={history?.tester || 'Not recorded'}
                                 onBack={onBack}
                                 readOnly={true}
                                 stage={stage}
@@ -294,7 +257,7 @@ export function SecondaryReportView({
                 {activeTab === 'QA' && (
                     <FinalQAReport
                         transformer={transformer}
-                        testerName={history?.tester || 'Verified Administrator'}
+                        testerName={history?.tester || 'Not recorded'}
                         mode="standalone"
                     />
                 )}

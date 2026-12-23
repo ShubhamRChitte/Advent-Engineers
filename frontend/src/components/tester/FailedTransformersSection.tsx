@@ -766,7 +766,7 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
 
       const res = await axios.get(
 
-        user?.role === "admin" ? "/failed-transformers" : "/failed-transformers?stage=PRIMARY_TESTING,FINAL_TESTING",
+        user?.role === "admin" ? "/failed-transformers" : "/failed-transformers?stage=SECONDARY_TESTING,PRIMARY_TESTING,FINAL_TESTING",
 
         { withCredentials: true }
       );
@@ -786,6 +786,11 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
 
   useEffect(() => {
     fetchFailedTransformers();
+    const refresh = () => {if (document.visibilityState === 'visible') void fetchFailedTransformers();};
+    window.addEventListener('focus', refresh);
+    window.addEventListener('failures-updated', refresh);
+    const interval = window.setInterval(refresh, 60000);
+    return () => {window.removeEventListener('focus', refresh); window.removeEventListener('failures-updated', refresh); window.clearInterval(interval);};
   }, []);
 
   const handleApproveTransformerDirect = async (item: any) => {
@@ -984,37 +989,16 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
       coreTypeFilter === 'ALL' ||
       String(item.coreType || '').toUpperCase() === coreTypeFilter;
 
-    const tStage = item.transformerId?.currentStage;
-    const isApproved = !!(
-      tStage &&
-      tStage !== 'secondary' &&
-      tStage !== 'secondary_failed' &&
-      tStage !== 'admin_review' &&
-      tStage !== 'pt_pretest_failed' &&
-      tStage !== 'pt_failed'
-    );
-
     const matchesStatus = (() => {
       if (statusFilter === 'ALL') return true;
       if (statusFilter === 'FAILED') {
-        return item.status === 'FAILED' || (item.status === 'TREATED' && !isApproved);
+        return item.status === 'FAILED';
       }
       if (statusFilter === 'TREATED') {
-        return item.status === 'TREATED' && isApproved;
+        return ['TREATED', 'RETESTED', 'RESOLVED'].includes(item.status);
       }
       return String(item.status || '').toUpperCase() === statusFilter;
     })();
-
-    // Robust protection: Hide old secondary failures if there is a newer primary failure
-    const hasNewerFailure = failedList.some(other =>
-      other.transformerUniqueId === item.transformerUniqueId &&
-      other.stage === 'PRIMARY_TESTING' &&
-      item.stage === 'SECONDARY_TESTING'
-    );
-
-    if (hasNewerFailure) {
-      return false;
-    }
 
     return matchesSearch && matchesCoreType && matchesStatus;
   });
@@ -1600,21 +1584,13 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
         <Card className="p-4 border-red-100 bg-red-50/50">
           <div className="text-sm text-red-600 font-medium">Active Failures</div>
           <div className="text-3xl font-bold text-red-700 mt-1">
-            {failedList.filter(x => {
-              const tStage = x.transformerId?.currentStage;
-              const isApproved = !!(tStage && tStage !== 'secondary' && tStage !== 'secondary_failed' && tStage !== 'admin_review');
-              return x.status === 'FAILED' || (x.status === 'TREATED' && !isApproved);
-            }).length}
+            {failedList.filter(x => x.status === 'FAILED').length}
           </div>
         </Card>
         <Card className="p-4 border-green-100 bg-green-50/50">
           <div className="text-sm text-green-600 font-medium">Treated / Resolved</div>
           <div className="text-3xl font-bold text-green-700 mt-1">
-            {failedList.filter(x => {
-              const tStage = x.transformerId?.currentStage;
-              const isApproved = !!(tStage && tStage !== 'secondary' && tStage !== 'secondary_failed' && tStage !== 'admin_review');
-              return x.status === 'TREATED' && isApproved;
-            }).length}
+            {failedList.filter(x => ['TREATED', 'RETESTED', 'RESOLVED'].includes(x.status)).length}
           </div>
         </Card>
         <Card className="p-4 border-gray-100 bg-gray-50">
@@ -1717,7 +1693,7 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
                   <th colSpan={10} className="px-4 py-3 font-normal text-left bg-white border-b border-gray-100">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild><Button variant="outline" size="sm">Columns</Button></DropdownMenuTrigger>
-                      <DropdownMenuContent align="start">
+                      <DropdownMenuContent align="start" className="column-selection-menu">
                         {Object.entries({jobNumber: 'Job Number', clientName: 'Client Name', coreType: 'Core Type', failedIn: 'Failed In', failureReason: 'Failure Reason', status: 'Status'}).map(([id, label]) => <DropdownMenuCheckboxItem key={id} checked={visibleColumns[id as keyof typeof visibleColumns]} onSelect={event => event.preventDefault()} onCheckedChange={() => toggleColumn(id as keyof typeof visibleColumns)}>{label}</DropdownMenuCheckboxItem>)}
                       </DropdownMenuContent>
                     </DropdownMenu>

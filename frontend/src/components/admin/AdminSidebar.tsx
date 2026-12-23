@@ -32,14 +32,13 @@ export function AdminSidebar({ activeView, setActiveView }: AdminSidebarProps) {
   useEffect(() => {
     const fetchCount = async () => {
       const token = localStorage.getItem('token');
-      if (!token) return;
       try {
         const [resCores, resTransformers] = await Promise.all([
           axios.get(`/failed-cores/count`, { 
             withCredentials: true,
             headers: { 'Authorization': token ? `Bearer ${token}` : '' }
           }),
-          axios.get(`/failed-transformers/count?stage=SECONDARY_TESTING,PRIMARY_TESTING,FINAL_TESTING,PT_TESTING,PT_PRETEST_TESTING,pt_pretest_testING,FIELD_RETURN`, {
+          axios.get(`/failed-transformers/count`, {
             withCredentials: true,
             headers: { 'Authorization': token ? `Bearer ${token}` : '' }
           })
@@ -59,8 +58,10 @@ export function AdminSidebar({ activeView, setActiveView }: AdminSidebarProps) {
     fetchCount();
     // Poll every 60s
     const interval = setInterval(fetchCount, 60000);
-    return () => clearInterval(interval);
-  }, []);
+    window.addEventListener('focus', fetchCount);
+    window.addEventListener('failures-updated', fetchCount);
+    return () => {clearInterval(interval); window.removeEventListener('focus', fetchCount); window.removeEventListener('failures-updated', fetchCount);};
+  }, [activeView]);
 
   const menuStructure: MenuNode[] = [
     { type: 'item', id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },

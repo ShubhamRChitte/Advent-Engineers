@@ -51,7 +51,7 @@ export function FinalTestReport({
     testerName: testerName || 'Final Tester',
     role: 'final-tester',
     coreCount: transformer?.cores?.length || 1,
-    enabled: !!transformer?.uniqueId
+    enabled: !!transformer?.uniqueId && !readOnly
   });
 
   const testDate = transformer.testHistory?.final_test?.reportDate
@@ -182,6 +182,7 @@ export function FinalTestReport({
   const coresComplete = actualCoresCount >= expectedCoresCount;
 
   const handleSaveAndApprove = async () => {
+    if (readOnly) return;
     if (!coresComplete) {
       toast.error("Please complete all Core Tests before approving.");
       return;
@@ -198,6 +199,7 @@ export function FinalTestReport({
 
   const markSaved = useSaveBeforeLeave([polarityResult, meggarPrimaryToSecondary, meggarPrimaryToEarth, meggarSecondaryToEarth, meggarCoreToCore, hvSecondaryWinding, hvPrimaryWinding, hvBetweenCore, ovitTest], () => handleSave(true), !readOnly, saving);
   const handleSave = async (skipValidation = false, extraPayload: any = {}) => {
+    if (readOnly) return true;
     setSaving(true);
     try {
       if (hasFailures && !skipValidation) {
@@ -305,10 +307,10 @@ export function FinalTestReport({
                   <Button
                     variant="default"
                     size="sm"
-                    onClick={async () => {if (await handleSave(true)) onNext?.();}} disabled={saving}
+                    onClick={async () => {if (readOnly || await handleSave(true)) onNext?.();}} disabled={saving}
                     className="gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-sm transition-all duration-200 hover:scale-105"
                   >
-                    Save & Next <ChevronRight className="w-4 h-4" />
+                    {readOnly ? 'Next: Core Tests' : 'Save & Next'} <ChevronRight className="w-4 h-4" />
                   </Button>
                 )}
                 <Button variant="outline" size="sm" onClick={handlePrint} className="gap-2">
@@ -316,7 +318,7 @@ export function FinalTestReport({
                   Print
                 </Button>
               </div>
-            {comprehensiveComplete && coresComplete && (
+            {!readOnly && comprehensiveComplete && coresComplete && (
                 <Button
                   onClick={handleSaveAndApprove}
                   className="bg-green-600 text-white hover:bg-green-700 gap-2 font-bold px-6 shadow-md transition-all hover:scale-105"

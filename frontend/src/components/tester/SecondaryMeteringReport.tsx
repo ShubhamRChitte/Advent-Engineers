@@ -1,5 +1,7 @@
+import { findReportRatio } from '../../utils/reportValues';
 import { LoadState } from '../common/LoadState';
 import { useSaveBeforeLeave } from '../../utils/useSaveBeforeLeave';
+import { canLeave } from '../../utils/useRouteState';
 import { ResponsiveReport } from '../common/ResponsiveReport';
 import { formatVoltage } from '@/utils/formatVoltage';
 import { machineRatioIndex, applyMeteringReading } from '@/utils/machineReadings';
@@ -51,8 +53,9 @@ interface SecondaryMeteringReportProps {
   isFailedCore?: boolean;
   retestHistory?: any[];
   isUnified?: boolean;
-  onNext?: (() => void) | undefined;
-  onPrev?: (() => void) | undefined;
+  onNext?: (savedCoreId?: string) => void | Promise<void>;
+  onPrev?: (savedCoreId?: string) => void | Promise<void>;
+  onCoreChange?: (coreId: string) => void;
 }
 
 export function SecondaryMeteringReport({
@@ -78,13 +81,15 @@ export function SecondaryMeteringReport({
   retestHistory,
   isUnified = false,
   onNext,
-  onPrev
+  onPrev,
+  onCoreChange
 }: SecondaryMeteringReportProps) {
   const coreIndex = (coreNumber && coreNumber > 0) ? (coreNumber - 1) :
     (!isNaN(parseInt(coreId.replace(/[^0-9]/g, ''))) ? parseInt(coreId.replace(/[^0-9]/g, '')) - 1 : 0);
 
   const printRef = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState(false);
+  const saveInProgress = useRef(false);
   const [loadingResults, setLoadingResults] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [reload, setReload] = useState(0);
@@ -268,7 +273,7 @@ export function SecondaryMeteringReport({
     const fetchLatestData = async () => {
       setLoadError(false);
       setLoadingResults(true);
-      const targetCoreId = coreId || selectedCoreId;
+      const targetCoreId = selectedCoreId || coreId;
       try {
         if (stage === 'inspection') {
           let currentInspectionData = (transformer as any).inspectionData || {};
@@ -297,7 +302,7 @@ export function SecondaryMeteringReport({
         const order = propOrder || (transformer as any).fullOrder || (transformer as any).orderId;
         const orderId = order?._id || order;
 
-        if (stage === 'secondary' && targetCoreId && targetCoreId.trim() !== '') {
+        if (!readOnly && stage === 'secondary' && targetCoreId && targetCoreId.trim() !== '') {
           try {
             const res = await axios.get(`/secondary-core-tests/metering/${targetCoreId}${orderId ? `?orderId=${orderId}` : ''}`, { withCredentials: true });
             if (isCancelled) return;
@@ -340,7 +345,7 @@ export function SecondaryMeteringReport({
           }
         }
 
-        const res = await axios.get(`/transformers/${transformer.uniqueId}`, { withCredentials: true });
+        const res = readOnly ? {data: {data: transformer}} : await axios.get(`/transformers/${transformer.uniqueId}`, { withCredentials: true });
         if (isCancelled) return;
         const freshTransformer = res.data.data || res.data;
 
@@ -367,6 +372,7 @@ export function SecondaryMeteringReport({
           const id = String(res.internalCoreNo || res.coreId || '').trim();
           const target = String(targetId || '').trim();
           if (!id || !target) return false;
+          if (readOnly) return id === target;
           if (id === target || id.endsWith(target) || target.endsWith(id)) return true;
           if (coreNumber) {
             const suffix = `-${String(coreNumber).padStart(3, '0')}`;
@@ -401,7 +407,7 @@ export function SecondaryMeteringReport({
             setSelectedCoreId(firstCoreId);
           }
           setTestResults(prev => (prev.length > 0 ? prev : initialBlankData).map(item => {
-            const matched = myResults.find((r: any) => r.ratioValue === item.ratioValue);
+            const matched = findReportRatio<any>(myResults, item.ratioValue, dynamicRatios.length === 1);
             return matched ? { ...item, rows: matched.rows } : item;
           }));
         } else {
@@ -505,13 +511,15 @@ export function SecondaryMeteringReport({
   });
 
   const markSaved = useSaveBeforeLeave(testResults, () => handleDatabaseSave(false), !readOnly && !loadingResults && !loadError, saving);
-  const handleDatabaseSave = async (isApprove: boolean = false) => {
+  const handleDatabaseSave = async (isApprove: boolean = false, refreshAfterSave = true) => {
     if (readOnly) return true;
-    if (loadingResults) return false;
+    if (loadingResults || saveInProgress.current) return false;
+    if (!selectedCoreId.trim()) { toast.error('Select a core before saving.'); return false; }
+    saveInProgress.current = true;
     setSaving(true);
     try {
       const payload = {
-        uniqueId: transformer.uniqueId,
+        uniqueId: transformer.isDummy ? selectedCoreId : transformer.uniqueId,
         orderId: typeof transformer.orderId === 'object' && transformer.orderId ? (transformer.orderId as any)._id : transformer.orderId,
         loginType: `${stage}_login`,
         tester: testerName,
@@ -560,21 +568,22 @@ export function SecondaryMeteringReport({
 
       if (onCompleteTimer) await onCompleteTimer();
       
-      if (onRefresh) onRefresh();
+      markSaved();
+      if (onRefresh && refreshAfterSave && (!isApprove || !onNext)) onRefresh();
 
       if (isApprove) {
         setSecondaryTestedCores(prev => [...new Set([...prev, selectedCoreId])]);
         toast.success("Metering Core Approved successfully!");
-        if (onNext) onNext(); else onBack();
+        if (onNext) await onNext(selectedCoreId); else onBack();
       } else {
         toast.success("Data saved successfully!");
       }
-      markSaved();
       return true;
     } catch (error) {
       toast.error("Failed to save data.");
       return false;
     } finally {
+      saveInProgress.current = false;
       setSaving(false);
     }
   };
@@ -737,8 +746,8 @@ export function SecondaryMeteringReport({
                   variant="outline" 
                   size="sm" 
                   onClick={async () => {
-                    if (!readOnly && !await handleDatabaseSave(false)) return;
-                    onPrev();
+                    if (!readOnly && !await handleDatabaseSave(false, false)) return;
+                    await onPrev(selectedCoreId);
                   }}
                   disabled={saving || loadingResults || !onPrev}
                   className="gap-2 border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold disabled:opacity-50"
@@ -798,8 +807,8 @@ export function SecondaryMeteringReport({
                   variant="default" 
                   size="sm" 
                   onClick={async () => {
-                    if (!readOnly && !await handleDatabaseSave(false)) return;
-                    onNext();
+                    if (!readOnly && !await handleDatabaseSave(false, false)) return;
+                    await onNext(selectedCoreId);
                   }} 
                   disabled={saving || loadingResults}
                   className="gap-2 bg-[#003a70] hover:bg-[#002a50] text-white font-medium"
@@ -849,6 +858,8 @@ export function SecondaryMeteringReport({
                 <div className="relative flex-1">
                   <button
                     type="button"
+                    aria-label="Selected core ID"
+                    disabled={saving || loadingResults || stage === 'primary'}
                     onClick={() => setIsSelectOpen(!isSelectOpen)}
                     className="w-full p-2 text-xs font-bold rounded border border-gray-300 bg-white text-blue-800 text-left flex justify-between items-center focus:outline-none focus:ring-1 focus:ring-blue-500"
                   >
@@ -900,8 +911,9 @@ export function SecondaryMeteringReport({
                               <button
                                 key={id}
                                 type="button"
-                                onClick={() => {
-                                  setSelectedCoreId(id);
+                                onClick={async () => {
+                                  if (!await canLeave()) return;
+                                  if (onCoreChange) onCoreChange(id); else setSelectedCoreId(id);
                                   setIsSelectOpen(false);
                                   setSelectSearch('');
                                 }}

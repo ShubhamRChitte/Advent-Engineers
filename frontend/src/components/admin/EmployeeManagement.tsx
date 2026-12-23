@@ -48,6 +48,13 @@ interface Employee {
   assignedLab?: string;
 }
 
+const departmentLabels: Record<string, string> = {
+  'Final Test': 'CT Final Test',
+  'PT Test': 'PT Final Testing',
+  'PT Pretest': 'PT Pretesting'
+};
+const formatDepartmentLabel = (department: string) => departmentLabels[department] || department;
+
 export function EmployeeManagement() {
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false); // For form submission
@@ -56,7 +63,7 @@ export function EmployeeManagement() {
   const [showPassword, setShowPassword] = useState(false);
   const [search, setSearch] = useRouteState("employee-search", "", {replace:true});
   const [status, setStatus] = useRouteState("employee-status", "all", {replace:true});
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState(() => search.trim());
   useEffect(() => {
     const timer = setTimeout(() => { setDebouncedSearch(search.trim()); setPage(1); }, 300);
     return () => clearTimeout(timer);
@@ -71,6 +78,13 @@ export function EmployeeManagement() {
   
   const employees: Employee[] = data?.users || [];
   const totalCount = data?.totalCount || 0;
+  const hasFilters = search !== '' || status !== 'all';
+  const clearFilters = () => {
+    setSearch('');
+    setStatus('all');
+    setDebouncedSearch('');
+    setPage(1);
+  };
 
   // Form State
   const initialFormState = {
@@ -338,8 +352,8 @@ export function EmployeeManagement() {
                 <Label htmlFor="department">Departments *</Label>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button id="department" type="button" variant="outline" className="w-full justify-between bg-input-background border-input font-normal" aria-describedby="department-help" title={formData.departments.map(d => d === 'PT Pretest' ? 'PT Pretesting' : d === 'PT Test' ? 'PT Final Testing' : d).join(', ')}>
-                      <span className={formData.departments.length ? 'truncate' : 'truncate text-muted-foreground'}>{formData.departments.map(d => d === 'PT Pretest' ? 'PT Pretesting' : d === 'PT Test' ? 'PT Final Testing' : d).join(', ') || 'Select departments'}</span>
+                    <Button id="department" type="button" variant="outline" className="w-full justify-between bg-input-background border-input font-normal" aria-describedby="department-help" title={formData.departments.map(formatDepartmentLabel).join(', ')}>
+                      <span className={formData.departments.length ? 'truncate' : 'truncate text-muted-foreground'}>{formData.departments.map(formatDepartmentLabel).join(', ') || 'Select departments'}</span>
                       <ChevronDown className="w-4 h-4 text-gray-400 shrink-0" />
                     </Button>
                   </DropdownMenuTrigger>
@@ -351,7 +365,7 @@ export function EmployeeManagement() {
                           return {...prev, departments, department:departments[0] || ''};
                         });
                       }}>
-                        {dept === 'PT Pretest' ? 'PT Pretesting' : dept === 'PT Test' ? 'PT Final Testing' : dept}
+                        {formatDepartmentLabel(dept)}
                       </DropdownMenuCheckboxItem>
                     ))}
                   </DropdownMenuContent>
@@ -463,16 +477,26 @@ export function EmployeeManagement() {
         </Dialog>
       </div>
 
-      <div className="flex flex-wrap gap-3">
-        <Input aria-label="Search employees" placeholder="Search name, employee ID, email or department" value={search} onChange={e => setSearch(e.target.value)} className="flex-1" />
-        <Select value={status} onValueChange={value => { setStatus(value); setPage(1); }}>
-          <SelectTrigger aria-label="Employee status" style={{ width: 160 }}><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem></SelectContent>
-        </Select>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex-1 min-w-[200px] space-y-2">
+          <Label htmlFor="employee-search">Search employees</Label>
+          <Input id="employee-search" name="employee-search" type="search" autoComplete="off" placeholder="Search name, employee ID, email or department" value={search} onChange={e => setSearch(e.target.value)} />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="employee-status">Employee status</Label>
+          <Select value={status} onValueChange={value => { setStatus(value); setPage(1); }}>
+            <SelectTrigger id="employee-status" aria-label="Employee status" style={{ width: 160 }}><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="active">Active</SelectItem><SelectItem value="inactive">Inactive</SelectItem></SelectContent>
+          </Select>
+        </div>
+        {hasFilters && <Button type="button" variant="outline" onClick={clearFilters}>Clear filters</Button>}
       </div>
       {/* Employees Table */}
       <Card className="p-6 mt-6">
-        <h3 className="mb-4 text-lg font-semibold">Employee List</h3>
+        <h3 className="mb-1 text-lg font-semibold">Employee List</h3>
+        <p aria-live="polite" className="mb-4 text-sm text-muted-foreground">
+          {isSWRLoading ? 'Loading employees...' : `Showing ${employees.length} of ${totalCount}${debouncedSearch || status !== 'all' ? ' matching' : ''} employees.`}
+        </p>
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead>
@@ -520,7 +544,7 @@ export function EmployeeManagement() {
                       <div className="flex flex-wrap gap-1 max-w-[220px]">
                         {((employee.departments && employee.departments.length > 0) ? employee.departments : [employee.department].filter(Boolean)).map(d => (
                           <Badge key={d} variant="outline" className="text-[11px] bg-slate-50 border-slate-300 text-slate-700 font-medium">
-                            {d}
+                            {formatDepartmentLabel(d)}
                           </Badge>
                         ))}
                       </div>

@@ -8,6 +8,7 @@ const { isAuthenticated } = require('../middlewares/authMiddleware');
 
 const failedCoreService = require('../services/failedCoreService');
 const AppError = require('../utils/AppError');
+const {ACTIVE_CORE} = require('../utils/failureQueues');
 
 // POST /api/failed-cores
 // Transaction-safe creation of failure record via Service
@@ -171,6 +172,7 @@ router.put('/:id/reuse', isAuthenticated, async (req, res) => {
 
         if (readyCore) {
             readyCore.status = 'pending_test';
+            readyCore.historyClearedAt = null;
             readyCore.createdFrom = 'REUSE';
             readyCore.linkedOrderId = null;
             readyCore.reservedBy = null;
@@ -233,9 +235,7 @@ router.get('/', isAuthenticated, async (req, res) => {
             endDate
         } = req.query;
 
-        const query = {
-            status: { $ne: 'REUSED' }
-        };
+        const query = {$and: [ACTIVE_CORE]};
 
         // 1. Exact Filters
         if (orderId && orderId !== 'undefined' && orderId !== 'null') query.orderId = orderId;
@@ -318,7 +318,7 @@ router.get('/order/:orderId', isAuthenticated, async (req, res) => {
             return res.status(400).json({ success: false, message: "Valid Order ID required" });
         }
 
-        const failedCores = await FailedCoreModel.find({ orderId, status: { $ne: 'REUSED' } }).lean();
+        const failedCores = await FailedCoreModel.find({orderId, ...ACTIVE_CORE}).lean();
         res.status(200).json({
             success: true,
             count: failedCores.length,
@@ -334,7 +334,7 @@ router.get('/order/:orderId', isAuthenticated, async (req, res) => {
 // Quick count for badges (e.g., Navbar)
 router.get('/count', isAuthenticated, async (req, res) => {
     try {
-        const count = await FailedCoreModel.countDocuments({ status: { $ne: 'REUSED' } });
+        const count = await FailedCoreModel.countDocuments(ACTIVE_CORE);
         res.json({ success: true, count });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });

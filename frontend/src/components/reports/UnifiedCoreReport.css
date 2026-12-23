@@ -12,7 +12,7 @@
 @media screen {
   .ucr-report-preview-wrapper {
     display: flex;
-    justify-content: center;
+    justify-content: flex-start;
     align-items: flex-start;
     overflow-x: auto;
     padding: 24px 12px;
@@ -515,5 +515,35 @@
   .ucr-no-print,
   .no-print {
     display: none !important;
+  }
+
+  /* Repeat the same A4 sheet for long saved tables without clipping later rows. */
+  html:has(.ucr-report-pages), body:has(.ucr-report-pages),
+  #root:has(.ucr-report-pages), main:has(.ucr-report-pages),
+  .ucr-report-pages, .container:has(.ucr-report-pages) {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .ucr-report-pages > .ucr-report-preview-wrapper {
+    position: relative !important;
+    break-after: page !important;
+    page-break-after: always !important;
+    break-inside: avoid !important;
+  }
+  .ucr-report-pages > .ucr-report-preview-wrapper:last-child {
+    break-after: auto !important;
+    page-break-after: auto !important;
+  }
+  #printable-report:has(.ucr-report-pages) {
+    position: static !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .ucr-report-pages .ucr-report-canvas-page {
+    position: relative !important;
   }
 }

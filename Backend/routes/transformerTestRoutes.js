@@ -10,12 +10,34 @@ const { ProtectionCoreTestModel } = require("../models/ProtectionCoreTestModel")
 const AccuracyLimit = require('../models/AccuracyLimit.cjs');
 const { isAuthenticated } = require('../middlewares/authMiddleware');
 const { canTestStage, stageReadiness } = require('../utils/stageApproval');
+const {requireFinalWrite, saveFinalWrite} = require('../utils/finalWrite');
 router.use(isAuthenticated);
+router.use(require('./secondaryHandoffRoutes'));
 
 function toStageStatus(secondaryStatus) {
   if (secondaryStatus === 'Pass') return 'Completed';
   if (secondaryStatus === 'Fail') return 'Failed';
   return 'In Progress';
+}
+
+function requirePrimaryStage(transformer, res, coreType, coreId) {
+  if (!transformer) {
+    res.status(404).json({success: false, message: 'Transformer not found.'});
+    return false;
+  }
+  if (transformer.currentStage !== 'primary') {
+    res.status(409).json({success: false, message: 'This unit is not awaiting Primary Testing. Complete and approve Secondary Testing before starting Primary Testing.'});
+    return false;
+  }
+  const history = transformer.testHistory?.secondary_test?.toObject?.() || transformer.testHistory?.secondary_test;
+  if (Array.isArray(history?.coreAssignments)) {
+    const ids = history.coreAssignments.filter(slot => slot.coreType === coreType).map(slot => slot.coreId).filter(Boolean);
+    if (!ids.includes(coreId)) {
+      res.status(409).json({success: false, message: 'Select the core assigned to this transformer before saving Primary readings.'});
+      return false;
+    }
+  }
+  return true;
 }
 
 async function getCoreTurns(coreId) {
@@ -41,9 +63,7 @@ router.post("/transformer-primary-metering-tests", async (req, res) => {
 
     // Fetch the Transformer to get Accuracy Class
     const transformerDoc = await TransformerModel.findOne({ uniqueId: uniqueId }).populate('orderId');
-    if (!transformerDoc) {
-      return res.status(404).json({ success: false, message: "Transformer not found" });
-    }
+    if (!requirePrimaryStage(transformerDoc, res, 'metering', coreId)) return;
 
     const accuracyClass = transformerDoc.orderId ? transformerDoc.orderId.accuracyClass : "0.5";
 
@@ -151,9 +171,7 @@ router.post("/transformer-primary-protection-tests", async (req, res) => {
 
     const transformer = await TransformerModel.findOne({ uniqueId: uniqueId });
 
-    if (!transformer) {
-      return res.status(404).json({ success: false, message: `Transformer ID [${uniqueId}] not found.` });
-    }
+    if (!requirePrimaryStage(transformer, res, 'protection', coreId)) return;
 
     if (!transformer.testHistory.primary_test) transformer.testHistory.primary_test = {};
 
@@ -203,9 +221,7 @@ router.post("/transformer-primary-ps-tests", async (req, res) => {
     const { uniqueId, tester, ps_results, coreId } = req.body;
 
     const transformerDoc = await TransformerModel.findOne({ uniqueId: uniqueId });
-    if (!transformerDoc) {
-      return res.status(404).json({ success: false, message: `Transformer ID [${uniqueId}] not found.` });
-    }
+    if (!requirePrimaryStage(transformerDoc, res, 'ps', coreId)) return;
 
     // Initialize if missing
     if (!transformerDoc.testHistory.primary_test) transformerDoc.testHistory.primary_test = {};
@@ -268,6 +284,7 @@ router.post("/transformer-final-metering-tests", async (req, res) => {
 
     // Fetch the Transformer to get Accuracy Class
     const transformerDoc = await TransformerModel.findOne({ uniqueId: uniqueId }).populate('orderId');
+    if (!requireFinalWrite(transformerDoc, req.user, res)) return;
     if (!transformerDoc) {
       return res.status(404).json({ success: false, message: "Transformer not found" });
     }
@@ -333,7 +350,7 @@ router.post("/transformer-final-metering-tests", async (req, res) => {
       transformerDoc.testHistory.final_test = {};
     }
 
-    transformerDoc.testHistory.final_test.status = "Completed";
+    transformerDoc.testHistory.final_test.status = "In Progress";
     transformerDoc.testHistory.final_test.tester = tester;
     transformerDoc.testHistory.final_test.timestamp = new Date();
 
@@ -352,7 +369,8 @@ router.post("/transformer-final-metering-tests", async (req, res) => {
     transformerDoc.testHistory.final_test.metering_results = [...otherCoresResults, ...newResults];
     transformerDoc.markModified('testHistory');
 
-    const transformer = await transformerDoc.save();
+    if (!await saveFinalWrite(transformerDoc, res)) return;
+    const transformer = transformerDoc;
 
     if (!transformer) {
       console.log(`[ERROR] Transformer not found for uniqueId: "${uniqueId}"`);
@@ -374,6 +392,7 @@ router.post("/transformer-final-protection-tests", async (req, res) => {
     console.log(`[DEBUG] POST /transformer-final-protection-tests. Core: ${coreId}`);
 
     const transformer = await TransformerModel.findOne({ uniqueId: uniqueId });
+    if (!requireFinalWrite(transformer, req.user, res)) return;
 
     if (!transformer) {
       return res.status(404).json({ success: false, message: `Transformer ID [${uniqueId}] not found.` });
@@ -404,7 +423,7 @@ router.post("/transformer-final-protection-tests", async (req, res) => {
       r.internalCoreNo !== coreId && r.coreId !== coreId
     );
     transformer.testHistory.final_test.protection_results = [...otherCoresResults, ...newResults];
-    transformer.testHistory.final_test.status = "Completed";
+    transformer.testHistory.final_test.status = "In Progress";
     transformer.testHistory.final_test.timestamp = new Date();
 
     // Set reportDate only if not already present
@@ -413,7 +432,8 @@ router.post("/transformer-final-protection-tests", async (req, res) => {
     }
 
     transformer.markModified('testHistory');
-    const savedTransformer = await transformer.save();
+    if (!await saveFinalWrite(transformer, res)) return;
+    const savedTransformer = transformer;
 
     res.status(201).json({
       success: true,
@@ -438,6 +458,7 @@ router.post("/transformer-final-ps-tests", async (req, res) => {
     const { uniqueId, tester, ps_results, coreId } = req.body;
 
     const existingTransformer = await TransformerModel.findOne({ uniqueId: uniqueId });
+    if (!requireFinalWrite(existingTransformer, req.user, res)) return;
     if (!existingTransformer) {
       return res.status(404).json({
         success: false,
@@ -458,7 +479,7 @@ router.post("/transformer-final-ps-tests", async (req, res) => {
     );
 
     existingTransformer.testHistory.final_test.ps_results = [...otherCoresResults, ...newResults];
-    existingTransformer.testHistory.final_test.status = "Completed";
+    existingTransformer.testHistory.final_test.status = "In Progress";
     existingTransformer.testHistory.final_test.timestamp = new Date();
 
     // Set reportDate only if not already present
@@ -467,7 +488,8 @@ router.post("/transformer-final-ps-tests", async (req, res) => {
     }
 
     existingTransformer.markModified('testHistory');
-    const transformer = await existingTransformer.save();
+    if (!await saveFinalWrite(existingTransformer, res)) return;
+    const transformer = existingTransformer;
 
     // ✅ FIXED: Standard error handling for missing ID
     if (!transformer) {
@@ -1056,12 +1078,30 @@ router.post("/secondary-core-tests/replace-failed-core", async (req, res) => {
     const validOrderId = (orderId && mongoose.Types.ObjectId.isValid(orderId)) ? orderId : null;
     let order = validOrderId ? await OrderModel.findById(validOrderId) : null;
     if (!order && orderId) {
-      order = await OrderModel.findOne({ $or: [{ jobId: orderId }, { _id: orderId }] });
+      order = await OrderModel.findOne({ jobId: orderId });
     }
 
     // 1. Move old core to FailedCoreModel
     const normCoreType = (coreType || 'Metering').toUpperCase();
     const validCoreType = ["METERING", "PROTECTION", "PS", "SPECIAL"].includes(normCoreType) ? normCoreType : "OTHER";
+
+    // Use the replacement's recorded test, rather than relabelling the old reading.
+    const { readyReportGroup, replaceReportCore } = require('../utils/coreReportSnapshot');
+    const newReadyCore = await ReadyTransformerModel.findOne({ coreId: newCoreId });
+    const type = { METERING: 'Metering', PROTECTION: 'Protection', PS: 'PS' }[validCoreType];
+    if (!newReadyCore || newReadyCore.coreType !== type || newReadyCore.status !== 'available' || newReadyCore.linkedOrderId) {
+      return res.status(409).json({ success: false, message: 'Select an available replacement core of the same type.' });
+    }
+    const batch = await require('../models/PreTestBatchModel').PreTestBatchModel.findOne({ batchId: newReadyCore.batchId, coreType: type }).lean();
+    const replacementReport = readyReportGroup(newReadyCore, batch);
+    const originalCoreReport = (Array.isArray(order?.reportData) ? order.reportData : [])
+      .filter(group => group.coreType === type && group.tableData?.some(row => row.internalCoreNo === oldCoreId))
+      .map(group => ({...group, tableData: group.tableData.filter(row => row.internalCoreNo === oldCoreId)}));
+    const replacementRow = replacementReport.tableData[0];
+    const numbers = type === 'Metering' ? replacementRow.measuredMa : [replacementRow.value];
+    if (!replacementRow.vendorCoreNo || replacementRow.result !== 'P' || !Array.isArray(numbers) || !numbers.length || numbers.some(value => value == null || String(value).trim() === '' || !Number.isFinite(Number(value)))) {
+      return res.status(409).json({ success: false, message: 'Record the replacement vendor and complete passing core readings before replacing this core.' });
+    }
 
     await FailedCoreModel.findOneAndUpdate(
       { internalCoreNo: oldCoreId },
@@ -1083,16 +1123,9 @@ router.post("/secondary-core-tests/replace-failed-core", async (req, res) => {
       { upsert: true, new: true }
     );
 
-    // Update order.reportData to replace oldCoreId with newCoreId
+    // Preserve the replacement's own readings, date, vendor and test setup.
     if (order && Array.isArray(order.reportData)) {
-      order.reportData.forEach(coreGroup => {
-        (coreGroup.tableData || []).forEach(row => {
-          if (row.internalCoreNo === oldCoreId) {
-            row.internalCoreNo = newCoreId;
-            if (row.vendorCoreNo) row.vendorCoreNo = newCoreId;
-          }
-        });
-      });
+      order.reportData = replaceReportCore(order.reportData, oldCoreId, replacementReport);
       order.markModified('reportData');
       await order.save();
     }
@@ -1117,7 +1150,6 @@ router.post("/secondary-core-tests/replace-failed-core", async (req, res) => {
       { status: 'failed', failureReason: failureReason || "Failed Secondary Testing" }
     ).catch(e => console.warn("ReadyTransformer old core update error:", e));
 
-    const newReadyCore = await ReadyTransformerModel.findOne({ coreId: newCoreId });
     if (newReadyCore) {
       newReadyCore.status = 'reserved';
       if (validOrderId) {
@@ -1141,6 +1173,14 @@ router.post("/secondary-core-tests/replace-failed-core", async (req, res) => {
       if (!transformer.testHistory) transformer.testHistory = {};
       if (!transformer.testHistory.secondary_test) transformer.testHistory.secondary_test = {};
 
+      const replacedSlot = transformer.testHistory.secondary_test.coreAssignments?.find(slot => slot.coreType === typeKey && slot.coreId === oldCoreId);
+      if (replacedSlot) replacedSlot.coreId = newCoreId;
+      transformer.retestHistory = [...(Array.isArray(transformer.retestHistory) ? transformer.retestHistory : []), {
+        action: 'Core Replaced', coreNumber: replacedSlot?.coreNumber, coreType: typeKey,
+        oldCoreId, newCoreId, treatedBy: req.user.fullName || req.user.name, treatedAt: new Date(),
+        coreReportBefore: originalCoreReport,
+      }];
+      transformer.markModified('retestHistory');
       if (typeKey === 'metering') {
         transformer.testHistory.secondary_test.meteringCoreId = newCoreId;
         transformer.meteringCoreId = newCoreId;
@@ -1188,104 +1228,13 @@ router.post("/secondary-core-tests/replace-failed-core", async (req, res) => {
 });
 
 // PUT /transformers/:uniqueId/assign-secondary-cores
-router.put("/transformers/:uniqueId/assign-secondary-cores", async (req, res) => {
+router.put('/transformers/:uniqueId/assign-secondary-cores', async (req, res) => {
   try {
-    const { uniqueId } = req.params;
-    const { meteringCoreId, psCoreId, protectionCoreId } = req.body;
-
-    const transformer = await TransformerModel.findOne({ uniqueId });
-    if (!transformer) {
-      return res.status(404).json({ success: false, message: "Transformer not found" });
-    }
-
-    // Initialize secondary_test if needed
-    if (!transformer.testHistory.secondary_test) {
-      transformer.testHistory.secondary_test = { status: "Pending" };
-    }
-
-    const orderId = transformer.orderId;
-
-    // Helper to unassign previous cores for this transformer
-    const unassignCoresForTransformer = async (tUniqueId) => {
-      await Promise.all([
-        SecondaryMeteringTestModel.updateMany({ assignedUniqueId: tUniqueId }, { $set: { isAssigned: false, assignedUniqueId: null, uniqueId: null } }),
-        SecondaryPSTestModel.updateMany({ assignedUniqueId: tUniqueId }, { $set: { isAssigned: false, assignedUniqueId: null, uniqueId: null } }),
-        SecondaryProtectionTestModel.updateMany({ assignedUniqueId: tUniqueId }, { $set: { isAssigned: false, assignedUniqueId: null, uniqueId: null } })
-      ]);
-    };
-
-    // First, unassign any cores currently assigned to this transformer
-    await unassignCoresForTransformer(uniqueId);
-
-    // Save selected core assignments in secondary_test metadata
-    transformer.testHistory.secondary_test.meteringCoreId = meteringCoreId || null;
-    transformer.testHistory.secondary_test.psCoreId = psCoreId || null;
-    transformer.testHistory.secondary_test.protectionCoreId = protectionCoreId || null;
-
-    // Assign new cores and copy their test results
-    let testerName = transformer.testHistory.secondary_test.tester || "Tester";
-    let testTimestamp = transformer.testHistory.secondary_test.timestamp || new Date();
-
-    if (meteringCoreId) {
-      const testDoc = await SecondaryMeteringTestModel.findOneAndUpdate(
-        { orderId, coreId: meteringCoreId },
-        { $set: { isAssigned: true, assignedUniqueId: uniqueId, uniqueId } },
-        { new: true }
-      );
-      if (testDoc) {
-        transformer.testHistory.secondary_test.metering_results = testDoc.metering_results.map(block => ({ ...block.toObject(), internalCoreNo: testDoc.coreId }));
-        testerName = testDoc.tester;
-        testTimestamp = testDoc.testDate || testTimestamp;
-      }
-    } else {
-      transformer.testHistory.secondary_test.metering_results = [];
-    }
-
-    if (psCoreId) {
-      const testDoc = await SecondaryPSTestModel.findOneAndUpdate(
-        { orderId, coreId: psCoreId },
-        { $set: { isAssigned: true, assignedUniqueId: uniqueId, uniqueId } },
-        { new: true }
-      );
-      if (testDoc) {
-        transformer.testHistory.secondary_test.ps_results = testDoc.ps_results;
-        testerName = testDoc.tester;
-        testTimestamp = testDoc.testDate || testTimestamp;
-      }
-    } else {
-      transformer.testHistory.secondary_test.ps_results = [];
-    }
-
-    if (protectionCoreId) {
-      const testDoc = await SecondaryProtectionTestModel.findOneAndUpdate(
-        { orderId, coreId: protectionCoreId },
-        { $set: { isAssigned: true, assignedUniqueId: uniqueId, uniqueId } },
-        { new: true }
-      );
-      if (testDoc) {
-        transformer.testHistory.secondary_test.protection_results = testDoc.protection_results;
-        testerName = testDoc.tester;
-        testTimestamp = testDoc.testDate || testTimestamp;
-      }
-    } else {
-      transformer.testHistory.secondary_test.protection_results = [];
-    }
-
-    transformer.testHistory.secondary_test.status = "Completed";
-    transformer.testHistory.secondary_test.tester = testerName;
-    transformer.testHistory.secondary_test.timestamp = testTimestamp;
-    transformer.testHistory.secondary_test.reportDate = new Date();
-
-    transformer.markModified('testHistory');
-    await transformer.save();
-
-    res.json({
-      success: true,
-      message: "Cores assigned and transformer updated successfully",
-      transformer
-    });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    const transformer = await require('../utils/assignSecondaryCores').assignSecondaryCores(req.params.uniqueId, req.body, req.user);
+    res.json({success: true, message: 'Cores assigned and transformer updated successfully', transformer});
+  } catch (error) {
+    if (!error.status) console.error('Assign Secondary cores:', error);
+    res.status(error.status || 500).json({success: false, message: error.status ? error.message : 'Unable to assign cores. Please retry.'});
   }
 });
 

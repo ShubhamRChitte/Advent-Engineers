@@ -11,6 +11,8 @@
  * - CoreTestingReport → PrintableCoreReport → adapter → UnifiedCoreReport
  */
 
+import { coreTestSpecification, reportValue } from './reportValues';
+
 // ---------- Universal Interface ----------
 
 export interface BSATColumnData {
@@ -100,13 +102,13 @@ export function fromCoreReportPrintProps(input: CoreReportPrintInput): UnifiedCo
     materialType: materialType || 'TOROIDAL CORE NANO CRYSTALLINE',
 
     coreSize: {
-      id: specs?.coreSize1 || '',
-      od: specs?.coreSize2 || '',
-      ht: specs?.coreSize3 || '',
+      id: reportValue(specs?.coreSize1),
+      od: reportValue(specs?.coreSize2),
+      ht: reportValue(specs?.coreSize3),
     },
-    turnsUsed: specs?.turnUsed || '10',
-    areaSqCm: String(specs?.area || ''),
-    mmp: String(specs?.mmp || ''),
+    turnsUsed: reportValue(specs?.turnUsed),
+    areaSqCm: reportValue(specs?.area),
+    mmp: reportValue(specs?.mmp),
 
     bsatColumns: bsatColumns.map(col => ({
       id: col.id,
@@ -150,8 +152,8 @@ export function fromPrintableCoreReportProps(input: PrintableCoreReportInput): U
 
   const testSetup = coreData.testSetup || {};
   const testLimits = coreData.testLimits || {};
-  const testSpec = coreData.testSpecification || {};
-  const tableData = coreData.tableData || [];
+  const testSpec = coreTestSpecification(coreData.testSpecification);
+  const tableData = Array.isArray(coreData.tableData) ? coreData.tableData : [];
 
   // Build BSAT columns
   let bsatColumns: BSATColumnData[] = [];
@@ -160,21 +162,22 @@ export function fromPrintableCoreReportProps(input: PrintableCoreReportInput): U
     // Protection/PS: single column from testSpecification
     bsatColumns = [{
       id: '1',
-      bsatValue: String(testSpec.fluxTesla || '1.5'),
-      setMvValue: String(testSpec.voltageV || '7.04'),
-      leLimitValue: String(testSpec.iexLimitMa || '1696'),
+      bsatValue: reportValue(testSpec.fluxTesla),
+      setMvValue: reportValue(testSpec.voltageV),
+      leLimitValue: reportValue(testSpec.iexLimitMa),
     }];
   } else {
     // Metering: multiple BSAT columns from testLimits
-    const bsatGauss = testLimits.bsatGauss || ['1000', '3000', '5000', '7000'];
-    const setMv = testLimits.setMilliVolt || ['93.1928', '277.643', '465.964', '652.349'];
-    const leLimit = testLimits.leLimitMa || ['17.1444', '34.2888', '42.861', '56.7398'];
+    const bsatGauss = Array.isArray(testLimits.bsatGauss) ? testLimits.bsatGauss : [];
+    const setMv = Array.isArray(testLimits.setMilliVolt) ? testLimits.setMilliVolt : [];
+    const leLimit = Array.isArray(testLimits.leLimitMa) ? testLimits.leLimitMa : [];
+    const columnCount = Math.max(bsatGauss.length, setMv.length, leLimit.length) || 4;
 
-    bsatColumns = bsatGauss.map((bsat: string, i: number) => ({
+    bsatColumns = Array.from({ length: columnCount }, (_, i) => ({
       id: String(i + 1),
-      bsatValue: String(bsat),
-      setMvValue: String(setMv[i] || ''),
-      leLimitValue: String(leLimit[i] || ''),
+      bsatValue: reportValue(bsatGauss[i]),
+      setMvValue: reportValue(setMv[i]),
+      leLimitValue: reportValue(leLimit[i]),
     }));
   }
 
@@ -184,12 +187,12 @@ export function fromPrintableCoreReportProps(input: PrintableCoreReportInput): U
 
     if (isProtection) {
       // Protection: single "value" field
-      dynamicValues['1'] = String(test.value || test.measuredMa?.[0] || '-');
+      dynamicValues['1'] = reportValue(test.value ?? test.measuredMa?.[0]);
     } else {
       // Metering: map measuredMa array to column IDs
       const measured = test.measuredMa || [];
       bsatColumns.forEach((col, i) => {
-        dynamicValues[col.id] = String(measured[i] || '-');
+        dynamicValues[col.id] = reportValue(measured[i]);
       });
     }
 
@@ -208,19 +211,19 @@ export function fromPrintableCoreReportProps(input: PrintableCoreReportInput): U
     reportDate: coreData.tableData?.find((row: any) => row.date)?.date || 'Not recorded',
     orderId: order?.jobId || '',
     clientName: order?.clientName || order?.client || '',
-    batchId: order?.jobId ? `JOB-${new Date(order?.createdAt || new Date()).getFullYear()}-${(order?.jobId || '').slice(-3)}` : '',
+    batchId: order?.batchId || order?.jobId || '',
     tataRef,
     coreType,
-    materialType: coreData.coreName || coreData.coreType || 'TOROIDAL CORE NANO CRYSTALLINE',
+    materialType: reportValue(testSetup.coreMaterial || testSetup.description || coreData.materialType || coreData.coreName || coreData.coreType),
 
     coreSize: {
-      id: String(testSetup.coreSizeMm?.id || '115'),
-      od: String(testSetup.coreSizeMm?.od || '145'),
-      ht: String(testSetup.coreSizeMm?.height || '35'),
+      id: reportValue(testSetup.coreSizeMm?.id),
+      od: reportValue(testSetup.coreSizeMm?.od),
+      ht: reportValue(testSetup.coreSizeMm?.height),
     },
-    turnsUsed: String(testSetup.turnsUsed || '10'),
-    areaSqCm: String(testSetup.areaSqCm || '41.225'),
-    mmp: String(testSetup.mmp || '42.39'),
+    turnsUsed: reportValue(testSetup.turnsUsed),
+    areaSqCm: reportValue(testSetup.areaSqCm),
+    mmp: reportValue(testSetup.mmp),
 
     bsatColumns,
     rows,
@@ -233,7 +236,7 @@ export function fromPrintableCoreReportProps(input: PrintableCoreReportInput): U
 
 function createEmptyReport(): UnifiedCoreReportData {
   return {
-    reportDate: new Date().toLocaleDateString('en-GB'),
+    reportDate: 'Not recorded',
     orderId: '',
     clientName: '',
     batchId: '',
