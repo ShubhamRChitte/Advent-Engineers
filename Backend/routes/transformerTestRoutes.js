@@ -547,6 +547,8 @@ router.post("/transformer-secondary-metering-tests", async (req, res) => {
       order = transformerDoc.orderId;
     }
 
+    const writeError = await require('../utils/secondaryReport').secondaryCoreWriteError(order, transformerDoc, coreId, 'metering');
+    if (writeError) return res.status(409).json({success: false, message: writeError});
     const accuracyClass = order ? order.accuracyClass : "0.5"; // Default if not found
 
     // Fetch dynamic limits from DB
@@ -744,6 +746,8 @@ router.post("/transformer-secondary-ps-tests", async (req, res) => {
       order = transformer.orderId;
     }
 
+    const writeError = await require('../utils/secondaryReport').secondaryCoreWriteError(order, transformer, coreId, 'ps');
+    if (writeError) return res.status(409).json({success: false, message: writeError});
     const newResults = ps_results.map(r => ({ ...r, internalCoreNo: coreId }));
     const turnsUsed = await getCoreTurns(coreId);
 
@@ -835,6 +839,8 @@ router.post("/transformer-secondary-protection-tests", async (req, res) => {
     }
 
     // Merge logic for Protection
+    const writeError = await require('../utils/secondaryReport').secondaryCoreWriteError(order, transformer, coreId, 'protection');
+    if (writeError) return res.status(409).json({success: false, message: writeError});
     const { validateProtectionReading } = require('../utils/protectionLimits');
     let isOverallPass = true;
     const newResults = protection_results.map(r => {
@@ -1080,6 +1086,7 @@ router.post("/secondary-core-tests/replace-failed-core", async (req, res) => {
     if (!order && orderId) {
       order = await OrderModel.findOne({ jobId: orderId });
     }
+    if (!order) return res.status(404).json({success: false, message: 'Order not found.'});
 
     // 1. Move old core to FailedCoreModel
     const normCoreType = (coreType || 'Metering').toUpperCase();
@@ -1115,6 +1122,8 @@ router.post("/secondary-core-tests/replace-failed-core", async (req, res) => {
         failureStage: "SECONDARY_TEST",
         status: "FAILED",
         returnStatus: "PENDING",
+        replacementInternalCoreNo: newCoreId,
+        replacementCoreId: newReadyCore._id,
         jobId: order?.jobId || '',
         orderNumber: order?.jobId || '',
         clientName: order?.clientName || '',
@@ -1126,6 +1135,11 @@ router.post("/secondary-core-tests/replace-failed-core", async (req, res) => {
     // Preserve the replacement's own readings, date, vendor and test setup.
     if (order && Array.isArray(order.reportData)) {
       order.reportData = replaceReportCore(order.reportData, oldCoreId, replacementReport);
+      order.coreReplacements.push({
+        action: 'Core Replaced', coreType: type, oldCoreId, newCoreId,
+        treatedBy: req.user.fullName || req.user.name, treatedAt: new Date(),
+        coreReportBefore: originalCoreReport,
+      });
       order.markModified('reportData');
       await order.save();
     }
@@ -1152,9 +1166,8 @@ router.post("/secondary-core-tests/replace-failed-core", async (req, res) => {
 
     if (newReadyCore) {
       newReadyCore.status = 'reserved';
-      if (validOrderId) {
-        newReadyCore.linkedOrderId = validOrderId;
-      }
+      newReadyCore.linkedOrderId = order._id;
+      newReadyCore.usedInReplacementOf = oldCoreId;
       await newReadyCore.save();
     }
 
@@ -1204,11 +1217,8 @@ router.post("/secondary-core-tests/replace-failed-core", async (req, res) => {
     const { SecondaryMeteringTestModel } = require('../models/SecondaryMeteringTestModel');
     const { SecondaryPSTestModel } = require('../models/SecondaryPSTestModel');
     const { SecondaryProtectionTestModel } = require('../models/SecondaryProtectionTestModel');
-    await Promise.all([
-      SecondaryMeteringTestModel.deleteMany({ $or: [{ coreId: oldCoreId }, { coreId: newCoreId }] }),
-      SecondaryPSTestModel.deleteMany({ $or: [{ coreId: oldCoreId }, { coreId: newCoreId }] }),
-      SecondaryProtectionTestModel.deleteMany({ $or: [{ coreId: oldCoreId }, { coreId: newCoreId }] })
-    ]).catch(e => console.warn("Draft models deletion error:", e));
+    const SecondaryModel = {Metering: SecondaryMeteringTestModel, PS: SecondaryPSTestModel, Protection: SecondaryProtectionTestModel}[type];
+    await SecondaryModel.deleteMany({orderId: order._id, coreId: {$in: [oldCoreId, newCoreId]}});
 
     if (global.io) {
       global.io.emit("readyStockUpdated");

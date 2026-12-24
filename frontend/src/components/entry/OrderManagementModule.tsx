@@ -134,11 +134,17 @@ export function OrderManagementModule({ isAdmin = false }: { isAdmin?: boolean }
         const typeString = typeof config === 'string' ? config : (config.coreType || 'Metering');
         return {
           coreType: formatCoreType(typeString),
-          accuracyClass: config.accuracyClass || '0.5',
+          accuracyClass: String(config.accuracyClass || '').trim(),
           vendorNo: config.vendorNo || '',
           secondaryCurrent: config.secondaryCurrent || '1'
         };
       });
+
+      if (coreDetails.some((core: {accuracyClass: string}) => !core.accuracyClass)) {
+        toast.error('Select an accuracy class for every core before saving the order.');
+        setCurrentView('order-form');
+        return;
+      }
 
       // 3. Construct Final Payload matching OrderSchema
       const payload: Record<string, any> = {

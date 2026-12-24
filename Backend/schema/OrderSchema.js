@@ -75,6 +75,7 @@ const OrderSchema = new Schema(
     passCount: { type: Number, default: 0 },
     failCount: { type: Number, default: 0 },
     reportData: { type: Schema.Types.Mixed }, // Structured data for rendering full report
+    coreReplacements: { type: [Schema.Types.Mixed], default: [] }, // Includes pool replacements made before transformer assignment
 
 
     // --- ADMIN APPROVAL & NOTIFICATION ---

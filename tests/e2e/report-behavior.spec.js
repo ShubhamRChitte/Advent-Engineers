@@ -59,21 +59,29 @@ async function assertTabsAboveReport(page, label) {
   })).toBe(true);
 }
 
-test('report links open the selected transformer and Back restores the order page', async ({page}) => {
+test('the order has one Core Testing report while stage reports open the selected transformer and Back restores context', async ({page}) => {
   await loginViaUI(page, 'ADM001');
   await adminPage(page, 'Orders & Stock', 'View Orders', 'Orders List');
   await page.getByPlaceholder('Search by Order ID, Client Name, or Transformer').fill(fixture.order.jobId);
   await expect(page.locator('main [id^="order-"]')).toHaveCount(1);
   await page.locator('main [id^="order-"]').getByRole('button', {name: 'View', exact: true}).click();
   const original = page.url();
-  const row = page.getByRole('row').filter({hasText: fixture.units[0].uniqueId});
-  await row.getByRole('button', {name: 'View Report', exact: true}).first().click();
-  await expect(page).toHaveURL(/type=core/);
-  await expect(page.locator('.report-detail-context')).toContainText(fixture.units[0].uniqueId);
+  await expect(page.getByRole('columnheader', {name: 'Core Testing', exact: true})).toHaveCount(0);
+  const orderReport = page.getByRole('button', {name: 'View Core Testing Report', exact: true});
+  await expect(orderReport).toHaveCount(1);
+  await orderReport.click();
+  await expect(page).toHaveURL(/type=core&scope=order/);
+  await expect(page.locator('.report-detail-context')).toHaveText('Order-level report / Core Testing');
   await expect(page.getByRole('tab', {name: 'Metering Test', exact: true})).toBeVisible();
   await page.getByRole('button', {name: 'Back', exact: true}).click();
   await expect(page).toHaveURL(original);
-  await expect(page.getByRole('row').filter({hasText: fixture.units[0].uniqueId})).toBeVisible();
+  const row = page.getByRole('row').filter({hasText: fixture.units[0].uniqueId});
+  await expect(row).toBeVisible();
+  await row.getByRole('button', {name: 'View Report', exact: true}).first().click();
+  await expect(page).toHaveURL(/type=secondary/);
+  await expect(page.locator('.report-detail-context')).toContainText(fixture.units[0].uniqueId);
+  await page.getByRole('button', {name: 'Back', exact: true}).click();
+  await expect(page).toHaveURL(original);
 });
 
 test('core tabs remain clickable above the A4 report and long reports retain every saved row in print', async ({page}) => {
@@ -249,39 +257,39 @@ test('a Failed Transformer replacement appears in the current core report with i
   await page.screenshot({path: 'reports/current-core-replacement.png', fullPage: true});
 });
 
-for (const occupied of [13, 14]) test(`replacement uses an empty row or a new page with ${occupied} existing rows and PS labels`, async ({page}) => {
+for (const type of ['Metering', 'PS', 'Protection']) for (const occupied of [13, 14]) test(`replacement uses an empty row or a new page with ${occupied} existing rows and ${type} labels`, async ({page}) => {
   await loginViaUI(page, 'ADM001');
   const saved = await api(page.request, 'get', '/core-tests/report/' + fixture.order.jobId);
-  const base = structuredClone(saved.reportData.find(group => group.coreType === 'PS'));
+  const base = structuredClone(saved.reportData.find(group => group.coreType === type));
   base.testSetup.coreMaterial = 'M4CRGO';
   base.testedBy = 'Recorded tester';
   base.tableData = base.tableData.slice(0, occupied);
   const replacement = structuredClone(base);
-  const newId = 'REPLACEMENT-PS-LAYOUT';
-  replacement.tableData = [{internalCoreNo: newId, vendorCoreNo: 'Replacement vendor', value: 0, result: 'P', date: '23/12/2026'}];
+  const newId = 'REPLACEMENT-' + type.toUpperCase() + '-LAYOUT';
+  replacement.tableData = [{internalCoreNo: newId, vendorCoreNo: 'Replacement vendor', value: 0, measuredMa: [0, 1, 2, 3], result: 'P', date: '23/12/2026'}];
   saved.reportData = [base, replacement];
-  saved.coreReplacements = [{coreType: 'PS', oldCoreId: 'OLD-PS-LAYOUT', newCoreId: newId, uniqueId: fixture.units[0].uniqueId}];
+  saved.coreReplacements = [{coreType: type, oldCoreId: 'OLD-' + type.toUpperCase() + '-LAYOUT', newCoreId: newId, uniqueId: fixture.units[0].uniqueId}];
   await page.route('**/api/core-tests/report/*', route => route.fulfill({contentType: 'application/json', body: JSON.stringify(saved)}));
   await page.goto('/admin/report/' + fixture.units[0].uniqueId + '?type=core');
-  await expect(page.getByRole('tab', {name: 'PS Test', exact: true})).toBeVisible();
+  await expect(page.getByRole('tab', {name: type + ' Test', exact: true})).toBeVisible();
   await expect(page.locator('.ucr-report-canvas-page')).toHaveCount(occupied === 13 ? 1 : 2);
   const panel = page.getByRole('tabpanel');
   await expect(panel).not.toContainText('M4CRGO');
   const headings = page.locator('.ucr-master-table tr').filter({hasText: 'Toroidal Core Testing'});
   const descriptions = page.locator('.ucr-master-table tr').filter({hasText: 'Description-'});
   for (let index = 0; index < await headings.count(); index++) {
-    await expect(headings.nth(index).locator('td').last()).toHaveText('PS');
-    await expect(descriptions.nth(index).locator('td').last()).toHaveText('PS');
+    await expect(headings.nth(index).locator('td').last()).toHaveText(type);
+    await expect(descriptions.nth(index).locator('td').last()).toHaveText(type);
   }
   await expect(page.locator('.ucr-report-canvas-page').last()).toContainText(newId);
   const placement = page.getByRole('combobox', {name: 'Replacement row placement', exact: true});
   await placement.selectOption('separate');
-  await expect(page.getByRole('tab', {name: 'PS Test 2', exact: true})).toBeVisible();
-  await page.getByRole('tab', {name: 'PS Test 2', exact: true}).click();
+  await expect(page.getByRole('tab', {name: type + ' Test 2', exact: true})).toBeVisible();
+  await page.getByRole('tab', {name: type + ' Test 2', exact: true}).click();
   await expect(page.locator('.ucr-report-canvas-page')).toHaveCount(1);
   await expect(panel).toContainText(newId);
   await placement.selectOption('append');
-  await expect(page.getByRole('tab', {name: 'PS Test', exact: true})).toBeVisible();
+  await expect(page.getByRole('tab', {name: type + ' Test', exact: true})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Download PDF', exact: true})).toBeEnabled();
   await page.evaluate(() => {
     window.layoutPrints = [];
@@ -296,5 +304,134 @@ for (const occupied of [13, 14]) test(`replacement uses an empty row or a new pa
   for (const row of [...base.tableData, ...replacement.tableData]) expect(printed).toContain(row.internalCoreNo);
   expect(printed).not.toContain('M4CRGO');
   expect(printed).not.toContain('Replacement row placement');
-  await page.screenshot({path: `reports/replacement-layout-${occupied}.png`, fullPage: true});
+  await page.screenshot({path: `reports/replacement-layout-${type}-${occupied}.png`, fullPage: true});
+});
+
+test('a legacy Used replacement with identical printed headers shares the current core sheet', async ({page}) => {
+  await loginViaUI(page, 'ADM001');
+  const saved = await api(page.request, 'get', '/core-tests/report/' + fixture.order.jobId);
+  const metering = structuredClone(saved.reportData.find(group => group.coreType === 'Metering'));
+  const rows = metering.tableData.slice(0, 5);
+  const base = {...metering, tableData: rows.slice(0, 3)};
+  const latest = {...metering, tableData: [rows[3]]};
+  const legacyUsed = {...metering, tableData: [rows[4]]};
+  saved.reportData = [base, latest, legacyUsed];
+  saved.coreReplacements = [{coreType: 'Metering', oldCoreId: 'REPLACED-OLD', newCoreId: rows[3].internalCoreNo}];
+  saved.coreReplacementLayoutTypes = ['Metering'];
+  await page.route('**/api/core-tests/report/*', route => route.fulfill({json: saved}));
+  await page.goto('/admin/report/' + fixture.units[0].uniqueId + '?type=core');
+  await expect(page.getByRole('tab', {name: 'Metering Test', exact: true})).toBeVisible();
+  await expect(page.getByRole('tab', {name: 'Metering Test 2', exact: true})).toHaveCount(0);
+  for (const row of rows) await expect(page.getByRole('tabpanel')).toContainText(row.internalCoreNo);
+  await expect(page.locator('.ucr-report-canvas-page')).toHaveCount(1);
+  await expect(page.getByRole('button', {name: 'Download PDF', exact: true})).toBeEnabled();
+  await page.getByRole('combobox', {name: 'Replacement row placement', exact: true}).selectOption('separate');
+  await expect(page.getByRole('tab', {name: 'Metering Test 3', exact: true})).toBeVisible();
+});
+
+test('the current Secondary report prints only assigned cores and excludes stale replaced-core sheets', async ({page}) => {
+  await loginViaUI(page, 'ADM001');
+  const snapshot = await api(page.request, 'get', '/reports/' + fixture.units[0].uniqueId + '?stage=secondary');
+  const history = snapshot.data.testHistory.secondary_test;
+  const currentId = history.metering_results[0].internalCoreNo;
+  const stale = structuredClone(history.metering_results[0]);
+  stale.internalCoreNo = 'REPLACED-SECONDARY-CORE';
+  stale.coreId = stale.internalCoreNo;
+  stale.rows.forEach(row => {row.r100 = ''; row.p100 = ''; row.r25 = ''; row.p25 = '';});
+  history.metering_results.push(stale);
+  snapshot.data.retestHistory = [{action: 'Core Replaced', coreType: 'metering', oldCoreId: stale.internalCoreNo, newCoreId: currentId}];
+  await page.route('**/api/reports/' + fixture.units[0].uniqueId + '*', route => route.fulfill({json: snapshot}));
+  await page.goto('/admin/report/' + fixture.units[0].uniqueId + '?type=secondary');
+  const main = page.locator('main');
+  await expect(page.getByRole('tab', {name: 'Metering Test', exact: true})).toBeVisible();
+  await expect(main).toContainText(currentId);
+  await expect(main).not.toContainText(stale.internalCoreNo);
+  await expect(main).not.toContainText('Metering Core 2');
+  await expect(page.locator('.secondary-report-table')).toHaveCount(1);
+  await expect(page.locator('.secondary-report-table')).toContainText('0.041');
+  await expect(page.getByRole('button', {name: 'Download PDF', exact: true})).toBeEnabled();
+  await page.evaluate(() => {
+    window.currentCorePrints = [];
+    document.addEventListener('load', event => {
+      const frame = event.target;
+      if (frame instanceof HTMLIFrameElement && frame.id === 'printWindow' && frame.contentWindow) frame.contentWindow.print = () => {window.currentCorePrints.push(frame.contentDocument.body.innerText);};
+    }, true);
+  });
+  await page.getByRole('button', {name: 'Download PDF', exact: true}).click();
+  await expect.poll(() => page.evaluate(() => window.currentCorePrints.length)).toBe(1);
+  const printed = await page.evaluate(() => window.currentCorePrints[0]);
+  expect(printed).toContain(currentId);
+  expect(printed).not.toContain(stale.internalCoreNo);
+});
+
+test('View Orders shows one completion bar per stage and totals stay stable when transformers are searched', async ({page}) => {
+  await loginViaUI(page, 'ADM001');
+  const units = await api(page.request, 'get', '/transformers/order/' + fixture.order._id);
+  await page.route('**/api/transformers/order/' + fixture.order._id, route => route.fulfill({json: units.map(unit => ({...unit, currentStage: 'primary', testHistory: {core_test: {status: 'Completed'}, secondary_test: {status: 'Completed'}, primary_test: {status: 'In Progress'}, final_test: {status: 'Pending'}}}))}));
+  await adminPage(page, 'Orders & Stock', 'View Orders', 'Orders List');
+  await page.getByPlaceholder('Search by Order ID, Client Name, or Transformer').fill(fixture.order.jobId);
+  await page.locator('main [id^="order-"]').getByRole('button', {name: 'View', exact: true}).click();
+  const progress = page.getByRole('region', {name: 'Testing Progress Tracking', exact: true});
+  const summary = page.getByRole('region', {name: 'Transformer testing summary', exact: true});
+  const metric = label => summary.locator('.order-summary-metric').filter({hasText: label}).locator('strong');
+  await expect(metric('In progress')).toHaveText('20');
+  await expect(metric('Not started')).toHaveText('0');
+  await expect(progress.getByRole('progressbar')).toHaveCount(4);
+  for (const [label, completed] of [['Core Testing', 20], ['After Secondary Testing', 20], ['After Primary Testing', 0], ['CT Final Test', 0]]) {
+    await expect(progress.getByRole('progressbar', {name: label, exact: true})).toHaveAttribute('aria-valuenow', String(completed));
+    await expect(progress.getByRole('progressbar', {name: label, exact: true})).toHaveAttribute('aria-valuemax', '20');
+  }
+  await expect(page.getByText('Remaining State of Testing', {exact: true})).toHaveCount(0);
+  await page.getByPlaceholder('By Transformer Id').fill('NO-MATCH');
+  await expect(page.getByText('No transformers found', {exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'View Core Testing Report', exact: true})).toBeEnabled();
+  await expect(metric('In progress')).toHaveText('20');
+  await progress.scrollIntoViewIfNeeded();
+  await page.screenshot({path: 'reports/order-progress-desktop.png', fullPage: true});
+  await page.setViewportSize({width: 390, height: 844});
+  await progress.scrollIntoViewIfNeeded();
+  expect(await progress.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await expect(progress.getByRole('progressbar')).toHaveCount(4);
+  await page.screenshot({path: 'reports/order-progress-mobile.png', fullPage: true});
+});
+
+test('pending CT reports stay disabled and PT orders retain their own testing stages', async ({page, request}) => {
+  await api(request, 'post', '/auth/login', {employeeId: 'ADM001', password: TEST_PASS});
+  for (const type of ['CT', 'PT']) {
+    const created = await api(request, 'post', '/create-order', type === 'CT' ? f.buildCTOrderPayload({quantity: 1, bypassApproval: true}) : f.buildPTOrderPayload({quantity: 1, bypassApproval: true}));
+    await loginViaUI(page, 'ADM001');
+    await adminPage(page, 'Orders & Stock', 'View Orders', 'Orders List');
+    await page.getByPlaceholder('Search by Order ID, Client Name, or Transformer').fill(created.jobId);
+    const orderCard = page.locator('main [id^="order-"]').filter({hasText: created.jobId});
+    await expect(orderCard).toHaveCount(1);
+    await orderCard.getByRole('button', {name: 'View', exact: true}).click();
+    const coreReport = page.getByRole('button', {name: 'View Core Testing Report', exact: true});
+    if (type === 'CT') await expect(coreReport).toBeDisabled();
+    else {
+      await expect(coreReport).toHaveCount(0);
+      await expect(page.getByRole('columnheader', {name: 'PT Final Testing', exact: true})).toBeVisible();
+      const progress = page.getByRole('region', {name: 'Testing Progress Tracking', exact: true});
+      await expect(progress.getByRole('progressbar')).toHaveCount(1);
+      await expect(progress.getByRole('progressbar', {name: 'PT Final Testing', exact: true})).toHaveAttribute('aria-valuenow', '0');
+    }
+  }
+});
+
+test('legacy blank order classes are marked unspecified and tested Protection class is labelled separately', async ({page, request}) => {
+  await api(request, 'post', '/auth/login', {employeeId: 'ADM001', password: TEST_PASS});
+  const created = await api(request, 'post', '/create-order', f.buildCTOrderPayload({quantity: 1, bypassApproval: true, coreDetails: [
+    {coreType: 'Metering', accuracyClass: '0.1'}, {coreType: 'PS', accuracyClass: ''}, {coreType: 'Protection', accuracyClass: ''},
+  ]}));
+  const order = (await api(request, 'get', '/allorders')).find(item => item.jobId === created.jobId);
+  const units = await api(request, 'get', '/transformers/order/' + order._id);
+  await page.route('**/api/transformers/order/' + order._id, route => route.fulfill({json: units.map(unit => ({...unit, testHistory: {secondary_test: {protection_results: [{internalCoreNo: 'P-TESTED', protectionClass: '5P'}], ps_results: [{internalCoreNo: 'PS-TESTED'}]}}}))}));
+  await loginViaUI(page, 'ADM001');
+  await adminPage(page, 'Orders & Stock', 'View Orders', 'Orders List');
+  await page.getByPlaceholder('Search by Order ID, Client Name, or Transformer').fill(created.jobId);
+  await page.locator('main [id^="order-"]').filter({hasText: created.jobId}).getByRole('button', {name: 'View', exact: true}).click();
+  const classCell = number => page.getByRole('row').filter({has: page.getByRole('cell', {name: 'Core ' + number, exact: true})}).getByRole('cell').nth(2);
+  await expect(classCell(1)).toHaveText('0.1');
+  await expect(classCell(2)).toHaveText('Not specified');
+  await expect(classCell(3)).toContainText('Tested as 5P; order class not recorded');
+  expect((await api(page.request, 'get', '/orders/' + order._id)).data.coreDetails.map(core => core.accuracyClass)).toEqual(['0.1', '', '']);
 });

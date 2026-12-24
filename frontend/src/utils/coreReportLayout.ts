@@ -21,14 +21,22 @@ export function coreReportLayout(order: any, placement: 'append' | 'separate') {
   const separateReplacementIds: string[] = [];
   if (placement === 'separate') return {groups, separateReplacementIds};
   const replacements = new Set((order?.coreReplacements || []).map((event: any) => event.newCoreId));
-  const isReplacement = (group: any) => group.tableData.length > 0 && group.tableData.every((row: any) => replacements.has(row.internalCoreNo));
+  const affectedTypes = new Set([
+    ...(order?.coreReplacementLayoutTypes || []),
+    ...(order?.coreReplacements || []).map((event: any) => event.coreType).filter(Boolean),
+    ...groups.filter((group: any) => group.tableData.some((row: any) => replacements.has(row.internalCoreNo))).map((group: any) => group.coreType),
+  ]);
   const removed = new Set();
-  for (const group of groups.filter(isReplacement)) {
-    const candidates = groups.filter((candidate: any) => !isReplacement(candidate) && candidate.coreType === group.coreType);
+  // Older replacements may have no old/new audit link once their stock is Used.
+  // Group every compatible saved sheet for an affected type, without guessing
+  // that link or depending on the stock's current reservation status.
+  for (const [index, group] of groups.entries()) {
+    if (!affectedTypes.has(group.coreType)) continue;
+    const candidates = groups.slice(0, index).filter((candidate: any) => !removed.has(candidate) && candidate.coreType === group.coreType);
     const key = sheetKey(order, group);
     const target = key && candidates.find((candidate: any) => sheetKey(order, candidate) === key);
     if (!target) {
-      if (candidates.length) separateReplacementIds.push(...group.tableData.map((row: any) => row.internalCoreNo));
+      if (candidates.length) separateReplacementIds.push(...group.tableData.filter((row: any) => replacements.has(row.internalCoreNo)).map((row: any) => row.internalCoreNo));
       continue;
     }
     target.tableData.push(...group.tableData);

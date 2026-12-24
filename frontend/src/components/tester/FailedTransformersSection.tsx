@@ -1,8 +1,9 @@
 import { formatDate } from '@/utils/formatDate';
+import {CoreReplacementDialog} from './CoreReplacementDialog';
 import { formatVoltage } from '@/utils/formatVoltage';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem } from '../ui/dropdown-menu';
 import { useColumnVisibility } from '../../utils/useColumnVisibility';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import axios from '@/utils/axiosConfig';
 import { Card } from '../ui/card';
 import { Button } from '../ui/button';
@@ -91,6 +92,7 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
   const [availableCoresPool, setAvailableCoresPool] = useState<any[]>([]);
   const [loadingPool, setLoadingPool] = useState(false);
   const [submittingReplacement, setSubmittingReplacement] = useState(false);
+  const poolRequest = useRef(0);
 
   // Reason Modal State
   const [reasonModalData, setReasonModalData] = useState<{
@@ -121,6 +123,7 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
 
   const fetchAvailablePool = async (item: any, selectedCoreNum: number) => {
     if (!item || !selectedCoreNum) return;
+    const request = ++poolRequest.current;
     try {
       setLoadingPool(true);
       const orderId = item.orderId?._id || item.orderId;
@@ -154,18 +157,21 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
         const turns = core.specifications?.turns || '';
         const label = turns ? `${core.coreId} (Turns: ${turns})` : core.coreId;
         return {
+          ...core,
+          requirementOrder: order,
+          requiredCoreType: targetType,
           _id: core._id,
           id: core.coreId,
           label: label
         };
       });
 
-      setAvailableCoresPool(pool);
+      if (request === poolRequest.current) setAvailableCoresPool(pool);
     } catch (err) {
       console.error("Failed to fetch available core pool from ready stock", err);
-      toast.error("Failed to load available ready stock.");
+      if (request === poolRequest.current) toast.error("Failed to load available ready stock.");
     } finally {
-      setLoadingPool(false);
+      if (request === poolRequest.current) setLoadingPool(false);
     }
   };
 
@@ -238,6 +244,7 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
 
   // Triggered when replacingCoreItem changes to auto-select core to replace and fetch pool
   useEffect(() => {
+    let active = true;
     if (replacingCoreItem) {
       const initReplacement = async () => {
         try {
@@ -250,6 +257,7 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
           const order = orderRes.data?.data || replacingCoreItem.orderId;
 
           const updatedItem = { ...replacingCoreItem, orderId: order };
+          if (!active) return;
           const cores = getCoresForItem(updatedItem);
           const rawType = (replacingCoreItem.coreType || '').toLowerCase();
 
@@ -266,7 +274,7 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
         } catch (err) {
           console.error("Failed to initialize core replacement", err);
         } finally {
-          setLoadingPool(false);
+          if (active) setLoadingPool(false);
         }
       };
       initReplacement();
@@ -275,6 +283,7 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
       setSelectedNewCoreId("");
       setAvailableCoresPool([]);
     }
+    return () => {active = false; poolRequest.current += 1;};
   }, [replacingCoreItem]);
 
   // Load available core IDs pool for retesting transformer
@@ -1875,88 +1884,16 @@ export function FailedTransformersSection({ user }: FailedTransformersSectionPro
     <>
       {mainContent}
 
-      {/* Core Replacement Modal */}
-      {replacingCoreItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <Card className="w-full max-w-md p-6 bg-white shadow-2xl rounded-xl border border-gray-100 flex flex-col gap-4 animate-in fade-in duration-200">
-            <div>
-              <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
-                <Wrench className="w-5 h-5 text-orange-500" />
-                Core Replacement
-              </h2>
-              <p className="text-sm text-gray-500 mt-1">
-                Replace the failed physical core for transformer <span className="font-mono font-bold text-red-600">{replacingCoreItem.transformerUniqueId}</span>.
-              </p>
-            </div>            <div className="space-y-4 my-2">
-              <div className="bg-red-50 border border-red-200 rounded-lg p-3">
-                <div className="text-xs font-bold text-red-800 uppercase">Failed Core Info:</div>
-                <div className="text-sm text-red-700 mt-1">
-                  <strong>Type:</strong> {replacingCoreItem.coreType} <br />
-                  <strong>Core Serial No:</strong> {replacingCoreItem.failureParameters?.coreId || 'N/A'}
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs font-bold uppercase text-gray-400 block mb-1">Choose Core (from Ready Stock)</label>
-                {loadingPool ? (
-                  <div className="flex items-center gap-2 py-2 text-sm text-gray-500">
-                    <Loader2 className="w-4 h-4 animate-spin text-orange-500" />
-                    Loading ready stock...
-                  </div>
-                ) : availableCoresPool.length === 0 ? (
-                  <p className="text-xs text-red-600 bg-red-50 p-2.5 rounded-lg border border-red-200 mt-1">
-                    No available cores in the Ready Stock matching this core type ({replacingCoreItem.coreType}).
-                  </p>
-                ) : (
-                  <select
-                    value={selectedNewCoreId}
-                    onChange={(e) => setSelectedNewCoreId(e.target.value)}
-                    className="w-full bg-white border border-gray-300 rounded-lg p-2.5 text-sm outline-none focus:border-orange-500"
-                  >
-                    <option value="">-- Choose Core --</option>
-                    {availableCoresPool.map((c: any) => (
-                      <option key={c.id} value={c.id}>{c.label}</option>
-                    ))}
-                  </select>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-3 pt-2 border-t border-gray-100">
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setReplacingCoreItem(null);
-                  setSelectedCoreToReplace("");
-                  setSelectedNewCoreId("");
-                  setAvailableCoresPool([]);
-                }}
-                disabled={submittingReplacement}
-                className="text-xs"
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={handleConfirmCoreReplacement}
-                disabled={submittingReplacement || !selectedCoreToReplace || !selectedNewCoreId}
-                className="bg-orange-600 hover:bg-orange-700 text-white text-xs gap-1.5"
-              >
-                {submittingReplacement ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Replacing...
-                  </>
-                ) : (
-                  <>
-                    <Wrench className="w-3.5 h-3.5" />
-                    Confirm Replace
-                  </>
-                )}
-              </Button>
-            </div>
-          </Card>
-        </div>
-      )}
+      {replacingCoreItem && <CoreReplacementDialog
+        open={true} onOpenChange={open => {if (!open) setReplacingCoreItem(null);}}
+        coreType={replacingCoreItem.orderId?.coreDetails?.[Number(selectedCoreToReplace) - 1]?.coreType || availableCoresPool[0]?.requiredCoreType || replacingCoreItem.coreType}
+        oldCoreId={getCoresForItem(replacingCoreItem).find((core: any) => core.coreNumber === selectedCoreToReplace)?.currentCoreId || replacingCoreItem.failureParameters?.coreId || ''}
+        transformerId={replacingCoreItem.transformerUniqueId}
+        order={availableCoresPool[0]?.requirementOrder || replacingCoreItem.orderId}
+        coreNumber={selectedCoreToReplace || undefined}
+        cores={availableCoresPool} loading={loadingPool} busy={submittingReplacement}
+        selectedCoreId={selectedNewCoreId} onSelect={setSelectedNewCoreId}
+        onConfirm={handleConfirmCoreReplacement} />}
 
       {/* Reason Modal */}
       {reasonModalData?.isOpen && (

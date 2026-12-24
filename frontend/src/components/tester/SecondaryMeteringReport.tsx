@@ -1,4 +1,5 @@
 import { findReportRatio } from '../../utils/reportValues';
+import {CoreReplacementDialog} from './CoreReplacementDialog';
 import { LoadState } from '../common/LoadState';
 import { useSaveBeforeLeave } from '../../utils/useSaveBeforeLeave';
 import { canLeave } from '../../utils/useRouteState';
@@ -9,9 +10,8 @@ import axios from "axios";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import { Button } from '../ui/button';
-import { Input } from '../ui/input';
 import { Card } from '../ui/card';
-import { Printer, ArrowLeft, Save, AlertTriangle, ChevronLeft, ChevronRight, CheckCircle, RefreshCw, Loader2, Wrench, Search } from 'lucide-react';
+import { Printer, ArrowLeft, Save, AlertTriangle, ChevronLeft, ChevronRight, CheckCircle, RefreshCw } from 'lucide-react';
 import { Transformer } from './SecondaryTransformersList';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../ui/dialog';
@@ -170,23 +170,10 @@ export function SecondaryMeteringReport({
   const [loadingReadyCores, setLoadingReadyCores] = useState(false);
   const [selectedNewCoreId, setSelectedNewCoreId] = useState('');
   const [isReplacingCore, setIsReplacingCore] = useState(false);
-  const [coreSearchTerm, setCoreSearchTerm] = useState('');
-
-  const filteredReadyCores = useMemo(() => {
-    if (!coreSearchTerm.trim()) return availableReadyCores;
-    const term = coreSearchTerm.toLowerCase();
-    return availableReadyCores.filter((c: any) => {
-      const idStr = (c.coreId || c.id || '').toLowerCase();
-      const turnsStr = (c.specifications?.turns || '').toString().toLowerCase();
-      const typeStr = (c.coreType || '').toLowerCase();
-      return idStr.includes(term) || turnsStr.includes(term) || typeStr.includes(term);
-    });
-  }, [availableReadyCores, coreSearchTerm]);
 
   const handleOpenReplaceModal = async () => {
     setIsReplaceModalOpen(true);
     setLoadingReadyCores(true);
-    setCoreSearchTerm('');
     setSelectedNewCoreId('');
     try {
       const res = await axios.get('/ready-transformers/available?coreType=Metering', { withCredentials: true });
@@ -950,100 +937,14 @@ export function SecondaryMeteringReport({
       </div>
     </div>
 
-      {/* REPLACE CORE FROM READY STOCK MODAL */}
-      {isReplaceModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 no-print">
-          <div className="w-full max-w-md p-6 bg-white shadow-2xl rounded-xl border border-gray-100 flex flex-col gap-4 animate-in fade-in duration-200">
-            <div>
-              <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
-                <Wrench className="w-5 h-5 text-orange-500" />
-                Core Replacement
-              </h2>
-              <p className="text-sm text-gray-500 mt-1">
-                Replace failed core <span className="font-mono font-bold text-red-600">{selectedCoreId}</span> with a pre-tested core from Ready Stock.
-              </p>
-            </div>
-
-            <div className="bg-red-50 border border-red-200 rounded-lg p-3">
-              <div className="text-xs font-bold text-red-800 uppercase">Failed Core Info:</div>
-              <div className="text-sm text-red-700 mt-1 font-mono">
-                <strong>Type:</strong> Metering <br />
-                <strong>Core Serial No:</strong> {selectedCoreId}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-xs font-bold uppercase text-gray-500 block">
-                Choose Core (from Ready Stock)
-              </label>
-
-              {/* Search Bar */}
-              <div className="relative">
-                <Search className="w-4 h-4 absolute left-3 top-2.5 text-gray-400" />
-                <Input
-                  type="text"
-                  placeholder="Search by Core Serial or Turns..."
-                  value={coreSearchTerm}
-                  onChange={(e) => setCoreSearchTerm(e.target.value)}
-                  className="pl-9 text-xs font-mono border-gray-300 h-9"
-                />
-              </div>
-
-              {loadingReadyCores ? (
-                <div className="flex items-center gap-2 py-4 text-xs text-gray-500 justify-center">
-                  <Loader2 className="w-4 h-4 animate-spin text-orange-500" />
-                  Loading ready stock cores...
-                </div>
-              ) : filteredReadyCores.length === 0 ? (
-                <p className="text-xs text-red-600 bg-red-50 p-2.5 rounded-lg border border-red-200 mt-1">
-                  {coreSearchTerm ? 'No ready stock cores match your search.' : 'No available cores in Ready Stock matching this type.'}
-                </p>
-              ) : (
-                <select
-                  value={selectedNewCoreId}
-                  onChange={(e) => setSelectedNewCoreId(e.target.value)}
-                  className="w-full bg-white border border-gray-300 rounded-lg p-2.5 text-sm font-mono outline-none focus:border-orange-500 shadow-sm"
-                >
-                  <option value="">-- Select Replacement Core ({filteredReadyCores.length}) --</option>
-                  {filteredReadyCores.map((c: any) => (
-                    <option key={c._id || c.id} value={c.coreId || c.id}>
-                      {c.coreId || c.id} {c.specifications?.turns ? `(Turns: ${c.specifications.turns})` : ''} ({c.coreType})
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            <div className="flex items-center justify-end gap-3 pt-2 border-t border-gray-100">
-              <Button
-                variant="outline"
-                onClick={() => setIsReplaceModalOpen(false)}
-                disabled={isReplacingCore}
-                className="text-xs"
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={handleConfirmReplaceCore}
-                disabled={isReplacingCore || !selectedNewCoreId}
-                className="bg-orange-600 hover:bg-orange-700 text-white text-xs gap-1.5 font-bold"
-              >
-                {isReplacingCore ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Replacing...
-                  </>
-                ) : (
-                  <>
-                    <Wrench className="w-3.5 h-3.5" />
-                    Confirm Replace
-                  </>
-                )}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <CoreReplacementDialog
+        open={isReplaceModalOpen} onOpenChange={setIsReplaceModalOpen}
+        coreType="Metering" oldCoreId={selectedCoreId}
+        transformerId={(transformer as any).isDummy ? undefined : transformer.uniqueId}
+        order={propOrder || (transformer as any).fullOrder || (transformer as any).orderId}
+        coreNumber={coreNumber} cores={availableReadyCores} loading={loadingReadyCores}
+        busy={isReplacingCore} selectedCoreId={selectedNewCoreId}
+        onSelect={setSelectedNewCoreId} onConfirm={handleConfirmReplaceCore} />
       {failModalJSX}
     </div></ResponsiveReport>
   );

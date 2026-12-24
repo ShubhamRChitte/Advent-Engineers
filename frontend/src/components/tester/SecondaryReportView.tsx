@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import {stageReportCoreIds} from '../../utils/stageReportCoreIds';
 import { SecondaryMeteringReport } from './SecondaryMeteringReport';
 import { SecondaryProtectionReport } from './SecondaryProtectionReport';
 import { SecondaryPSReport } from './SecondaryPSReport';
@@ -27,23 +28,16 @@ export function SecondaryReportView({
     
     // A stage report uses only the cores recorded for that stage.
     const extractCoreIds = (type: 'metering' | 'protection' | 'ps') => {
-        const seen = new Set<string>();
-        const currentStageHistory = transformer.testHistory?.[`${stage}_test` as keyof typeof transformer.testHistory] as any;
-        if (currentStageHistory) {
-            const results = currentStageHistory[`${type}_results`] || [];
-            if (!Array.isArray(results) || results.length === 0) return [];
-            results.forEach((r: any) => {
-                const id = r?.internalCoreNo || r?.coreId;
-                if (id) seen.add(id);
-            });
-        }
-
-        return Array.from(seen).filter(Boolean);
+        return stageReportCoreIds(transformer, stage, type);
     };
 
     // Find the correct core indices and counts from order details
     const order = transformer.fullOrder || transformer.orderId;
     const coreDetails = order?.coreDetails || [];
+    const reportCoreNumber = (type: string, id: string, index: number) => {
+        const assigned = history?.coreAssignments?.find((slot: any) => String(slot.coreType).toLowerCase() === type.toLowerCase() && slot.coreId === id);
+        return assigned?.coreNumber || coreDetails.map((core: any, position: number) => core.coreType === type ? position + 1 : null).filter(Boolean)[index] || index + 1;
+    };
     
     const meteringCoreIndex = coreDetails.findIndex((c: any) => c.coreType === 'Metering');
     const protectionCoreIndex = coreDetails.findIndex((c: any) => c.coreType === 'Protection');
@@ -153,7 +147,7 @@ export function SecondaryReportView({
                                     <SecondaryMeteringReport
                                         key={transformer.uniqueId + ":" + stage + ":" + coreId}
                                         transformer={transformer}
-                                        coreNumber={coreDetails.map((core: any, index: number) => core.coreType === 'Metering' ? index + 1 : null).filter(Boolean)[idx] || idx + 1}
+                                        coreNumber={reportCoreNumber('Metering', coreId, idx)}
                                         coreId={coreId}
                                         testerName={history?.tester || 'Not recorded'}
                                         onBack={onBack}
@@ -192,7 +186,7 @@ export function SecondaryReportView({
                                     <SecondaryProtectionReport
                                         key={transformer.uniqueId + ":" + stage + ":" + coreId}
                                         transformer={transformer}
-                                        coreNumber={coreDetails.map((core: any, index: number) => core.coreType === 'Protection' ? index + 1 : null).filter(Boolean)[idx] || idx + 1}
+                                        coreNumber={reportCoreNumber('Protection', coreId, idx)}
                                         coreId={coreId}
                                         testerName={history?.tester || 'Not recorded'}
                                         onBack={onBack}
@@ -231,7 +225,7 @@ export function SecondaryReportView({
                                     <SecondaryPSReport
                                         key={transformer.uniqueId + ":" + stage + ":" + coreId}
                                         transformer={transformer}
-                                        coreNumber={coreDetails.map((core: any, index: number) => core.coreType === 'PS' ? index + 1 : null).filter(Boolean)[idx] || idx + 1}
+                                        coreNumber={reportCoreNumber('PS', coreId, idx)}
                                         coreId={coreId}
                                         testerName={history?.tester || 'Not recorded'}
                                         onBack={onBack}

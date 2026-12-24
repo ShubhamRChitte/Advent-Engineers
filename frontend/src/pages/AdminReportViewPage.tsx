@@ -26,6 +26,7 @@ function coreSheetOverflows(root: HTMLElement) {
 export function AdminReportViewPage() {
     const reportId = window.location.pathname.split('/').pop() || '';
     const testType = new URLSearchParams(window.location.search).get('type') || 'core';
+    const isOrderCoreReport = testType === 'core' && new URLSearchParams(window.location.search).get('scope') === 'order';
     const stageLabels: Record<string, string> = {core: 'Core Testing', secondary: 'After Secondary', primary: 'After Primary', final: 'CT Final Test', heating: 'Heating', pt: 'PT Final Testing', all: 'Full Report'};
     const [transformer, setTransformer] = useState<any>(null);
     const [order, setOrder] = useState<any>(null);
@@ -62,6 +63,14 @@ export function AdminReportViewPage() {
         try {
             if (!reportId || !['core', 'secondary', 'primary', 'final', 'heating', 'pt', 'all'].includes(testType)) throw new Error('This report link is invalid.');
             const config = {withCredentials: true, signal: controller.signal};
+            if (isOrderCoreReport) {
+                const coreRes = await axios.get('/core-tests/report/' + encodeURIComponent(reportId), config);
+                if (coreRes.data?.jobId !== reportId || !Array.isArray(coreRes.data.reportData)) throw new Error('The saved core report is unavailable or belongs to a different order.');
+                if (controller.signal.aborted) return;
+                setOrder(coreRes.data);
+                setUnifiedReport(coreRes.data);
+                return;
+            }
             const res = await axios.get('/reports/' + encodeURIComponent(reportId), {...config, params: {stage: testType}});
             const record = res.data?.success && res.data?.data;
             if (!record || ![record._id, record.id, record.uniqueId].includes(reportId)) throw new Error('The returned report does not match the requested transformer.');
@@ -96,7 +105,7 @@ export function AdminReportViewPage() {
         } finally {
             if (!controller.signal.aborted) setLoading(false);
         }
-    }, [reportId, testType]);
+    }, [reportId, testType, isOrderCoreReport]);
 
     useEffect(() => {
         void fetchData();
@@ -120,8 +129,8 @@ export function AdminReportViewPage() {
     }, [loading, error, testType, selectedCoreIndex, replacementPlacement]);
 
     const hasSavedStageData = (() => {
-        if (!transformer) return false;
         if (testType === 'core') return !!selectedCore;
+        if (!transformer) return false;
         if (testType === 'heating') return !!(transformer.testHistory?.heating_test || transformer.heatingRecordFromCollection || transformer.processHistory?.ptHeatingRecord?.length || transformer.processHistory?.heatingRecord?.length);
         const stage = testType === 'all' ? (order?.transformerType === 'PT' ? 'pt' : 'final') : testType;
         const history = transformer.testHistory?.[stage + '_test'];
@@ -185,8 +194,10 @@ export function AdminReportViewPage() {
                     <ul>{coreIssues.map(issue => <li key={issue}>{issue}</li>)}</ul>
                 </div>}
                 {selectedReplacements.length > 0 && <div className="report-detail-warning no-print" role="note" aria-label="Recorded core replacements">
-                    <p>This current report includes recorded core replacements. The original Core Testing snapshot is retained.</p>
-                    <ul>{selectedReplacements.map((item: any) => <li key={item.uniqueId + item.oldCoreId + item.newCoreId}>{item.coreType}: {item.oldCoreId} replaced by {item.newCoreId} ({item.uniqueId}).</li>)}</ul>
+                    <p>This current report includes recorded core replacements. Each replacement uses its own saved Core Testing values.</p>
+                    <ul>{selectedReplacements.map((item: any) => <li key={item.coreType + item.newCoreId}>
+                        {item.coreType}: {item.oldCoreId ? `${item.oldCoreId} replaced by ${item.newCoreId}` : `${item.newCoreId} is a reserved replacement row; the original core link was not recorded`}{item.uniqueId ? ` (${item.uniqueId})` : ''}.
+                    </li>)}</ul>
                     <label className="report-replacement-layout">Replacement row placement
                         <select aria-label="Replacement row placement" value={replacementPlacement} onChange={event => {
                             const placement = event.target.value as 'append' | 'separate';
@@ -417,7 +428,7 @@ export function AdminReportViewPage() {
         );
     }
 
-    if (error || !transformer) {
+    if (error || (!transformer && !(isOrderCoreReport && order))) {
         return (
             <div className="min-h-screen p-12 bg-gray-50 flex flex-col items-center justify-center">
                 <Card className="p-8 max-w-md w-full border-red-200">
@@ -452,9 +463,9 @@ export function AdminReportViewPage() {
                         </Button>
                         <div className="h-6 w-px bg-gray-300 mx-2" />
                         <h1 className="text-lg font-semibold text-gray-900 tracking-tight">
-                            Detailed Reports: {transformer.jobId || (order || transformer.orderId)?.jobId || 'N/A'}
+                            Detailed Reports: {order?.jobId || transformer?.jobId || transformer?.orderId?.jobId || 'N/A'}
                         </h1>
-                        <p className="report-detail-context">{transformer.uniqueId} / {stageLabels[testType]}</p>
+                        <p className="report-detail-context">{isOrderCoreReport ? 'Order-level report' : transformer?.uniqueId} / {stageLabels[testType]}</p>
                     </div>
                     
                     <div className="flex items-center gap-3">

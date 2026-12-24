@@ -25,20 +25,30 @@ function numeric(value) {
   return Number(String(value).trim().replace(/%$/, ''));
 }
 
+const normaliseClass = value => String(value || '').trim().toUpperCase().replace(/\s/g, '');
+const coreClass = core => normaliseClass(core.accuracyClass || core.protectionClass || core.class);
+
 async function stageReadiness(transformer, order, stage) {
   const data = transformer.testHistory?.[`${stage}_test`];
   if (!data || data.status === 'Failed') return 'Testing is incomplete or failed.';
   const limits = await AccuracyLimit.find({ transformerType: 'CT' }).lean();
-  for (const core of order.coreDetails || []) {
+  for (const [index, core] of (order.coreDetails || []).entries()) {
     const type = core.coreType.toLowerCase();
-    const blocks = (data[`${type}_results`] || []).filter(b => String(b.accuracyClass || b.protectionClass || core.accuracyClass).toUpperCase() === String(core.accuracyClass).toUpperCase());
-    const requiredCount = order.coreDetails.filter(c => c.coreType === core.coreType && c.accuracyClass === core.accuracyClass).length;
+    const requiredClass = coreClass(core);
+    const assigned = data.coreAssignments?.find(slot => slot.coreNumber === index + 1 && slot.coreType === type)?.coreId;
+    const blocks = (data[`${type}_results`] || []).filter(b =>
+      (!assigned || (b.internalCoreNo || b.coreId || data[`${type}CoreId`]) === assigned) &&
+      (!requiredClass || normaliseClass(b.accuracyClass || b.protectionClass || requiredClass) === requiredClass));
+    const requiredCount = assigned ? 1 : order.coreDetails.filter(c => c.coreType === core.coreType && coreClass(c) === requiredClass).length;
     const ids = new Set(blocks.map(b => b.internalCoreNo || b.coreId || data[`${type}CoreId`]).filter(Boolean));
     if (!blocks.length || ids.size < requiredCount) return `Missing ${core.coreType} core readings.`;
-    const config = limits.find(l => l.coreType === type && (type === 'ps' ||
-      String(l.accuracyClass || l.protectionClass).toUpperCase() === String(core.accuracyClass).toUpperCase()));
-    if (!config) return `No configured limits for ${core.coreType} ${core.accuracyClass}.`;
     for (const block of blocks) {
+      // Older orders may leave Protection/PS class blank. Validate the actual
+      // tested class instead of discarding those recorded readings as missing.
+      const testedClass = requiredClass || normaliseClass(block.accuracyClass || block.protectionClass);
+      const config = limits.find(l => l.coreType === type && (type === 'ps' ||
+        (testedClass && normaliseClass(l.accuracyClass || l.protectionClass) === testedClass)));
+      if (!config) return `No configured limits for ${core.coreType} ${testedClass || '(class not recorded)'}.`;
       if (type === 'metering') {
         if (!block.rows?.length || config.limits.some(limit => !block.rows.some(row => row.current === limit.load))) return 'Metering readings are incomplete.';
         for (const row of block.rows) {

@@ -1,4 +1,4 @@
-export const orderFieldLabels: Record<string, string> = { clientName: 'Client Name', clientContact: 'Contact No', quantity: 'Quantity', numberOfCores: 'Number of cores', transformerType: 'Type', isStandard: 'IS Standard', voltageRating: 'Nominal System Voltage', burden: 'Burden', ratedPrimaryVoltage: 'Primary Voltage', ratedSecondaryVoltage: 'Secondary Voltage', primaryCurrents: 'Primary Current', coreConfigs: 'Core vendors' };
+export const orderFieldLabels: Record<string, string> = { clientName: 'Client Name', clientContact: 'Contact No', quantity: 'Quantity', numberOfCores: 'Number of cores', transformerType: 'Type', isStandard: 'IS Standard', voltageRating: 'Nominal System Voltage', burden: 'Burden', ratedPrimaryVoltage: 'Primary Voltage', ratedSecondaryVoltage: 'Secondary Voltage', primaryCurrents: 'Primary Current', coreConfigs: 'Core vendors', coreAccuracy: 'Core accuracy classes' };
 export function validateOrderField(field: string, value: string, complete = true): string | null {
   const text = String(value ?? '').trim();
   if (field === 'clientContact') {

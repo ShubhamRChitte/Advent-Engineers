@@ -8,18 +8,25 @@ const {readyReportGroup, replaceReportCore} = require('./coreReportSnapshot');
 async function currentCoreReport(order) {
   const units = await TransformerModel.find({orderId: order._id}).select('uniqueId retestHistory').lean();
   const types = {metering: 'Metering', ps: 'PS', protection: 'Protection'};
-  const events = units.flatMap(unit => (Array.isArray(unit.retestHistory) ? unit.retestHistory : [])
+  const unitEvents = units.flatMap(unit => (Array.isArray(unit.retestHistory) ? unit.retestHistory : [])
+    .map(event => ({...event, uniqueId: unit.uniqueId})));
+  const failures = await require('../models/FailedCoreModel').FailedCoreModel.find({orderId: order._id, failureStage: /^SECONDARY/}).lean();
+  const events = [...(order.coreReplacements || []), ...unitEvents,
+    ...failures.filter(core => core.replacementInternalCoreNo).map(core => ({action: 'Core Replaced', coreType: core.coreType, oldCoreId: core.internalCoreNo, newCoreId: core.replacementInternalCoreNo, treatedAt: core.updatedAt}))]
     .filter(event => event.action === 'Core Replaced' && event.oldCoreId && event.newCoreId && event.oldCoreId !== event.newCoreId && types[String(event.coreType).toLowerCase()])
-    .map(event => ({...event, coreType: types[String(event.coreType).toLowerCase()], uniqueId: unit.uniqueId})))
+    .map(event => ({...event, coreType: types[String(event.coreType).toLowerCase()]}))
     .sort((a, b) => new Date(a.treatedAt || 0) - new Date(b.treatedAt || 0));
-  if (!events.length) return order;
-  const ids = [...new Set(events.map(event => event.newCoreId))];
+  const ids = [...new Set([...events.map(event => event.newCoreId), ...(order.reportData || []).flatMap(group => (group.tableData || []).map(row => row.internalCoreNo))])];
   const stock = await ReadyCore.find({coreId: {$in: ids}, linkedOrderId: order._id}).lean();
   const batches = await PreTestBatchModel.find({batchId: {$in: stock.map(core => core.batchId)}}).lean();
   const audit = [], seen = new Set();
   for (const event of events) {
     const key = event.coreType + ':' + event.oldCoreId;
-    if (seen.has(key)) continue;
+    if (seen.has(key)) {
+      const recorded = audit.find(item => item.coreType === event.coreType && item.oldCoreId === event.oldCoreId && item.newCoreId === event.newCoreId);
+      if (recorded && !recorded.uniqueId && event.uniqueId) recorded.uniqueId = event.uniqueId;
+      continue;
+    }
     const relevant = (order.reportData || []).filter(group => group.coreType === event.coreType && group.tableData?.some(row => row.internalCoreNo === event.oldCoreId));
     if (!relevant.length) {
       if ((order.reportData || []).some(group => group.coreType === event.coreType && group.tableData?.some(row => row.internalCoreNo === event.newCoreId))) {
@@ -50,7 +57,20 @@ async function currentCoreReport(order) {
     order.reportData = replaceReportCore(order.reportData || [], event.oldCoreId, replacement);
     audit.push({uniqueId: event.uniqueId, coreType: event.coreType, oldCoreId: event.oldCoreId, newCoreId: event.newCoreId, replacedAt: event.treatedAt});
   }
+  // Earlier pool replacements saved their own report row and reserved stock,
+  // but no old/new link. Identify those existing rows without inventing a link
+  // or changing any saved data. Compatible rows can still share a printed sheet.
+  const known = new Set(audit.map(event => event.newCoreId));
+  for (const core of stock) {
+    if (!order.completionStages?.core || core.status !== 'reserved' || known.has(core.coreId) ||
+      !failures.some(failed => String(failed.coreType).toLowerCase() === core.coreType.toLowerCase()) ||
+      !(order.reportData || []).some(group => group.coreType === core.coreType && group.tableData?.some(row => row.internalCoreNo === core.coreId))) continue;
+    audit.push({coreType: core.coreType, newCoreId: core.coreId, historyUnavailable: true});
+  }
   order.coreReplacements = audit;
+  // Layout hint only: a legacy Secondary replacement may lack its old/new link
+  // after stock has been consumed. Do not invent audit events for normal cores.
+  order.coreReplacementLayoutTypes = [...new Set([...audit.map(event => event.coreType), ...failures.map(core => types[String(core.coreType).toLowerCase()]).filter(Boolean)])];
   return order;
 }
 

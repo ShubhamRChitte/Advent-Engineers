@@ -18,17 +18,32 @@ for (const type of ['CT', 'PT']) {
     await select('Nominal System Voltage *').selectOption('11');
     await page.getByPlaceholder('Enter client name').fill(`UI ${type} Release Customer`);
     await page.getByPlaceholder('Enter contact number').fill('9876543210');
-    await select('Accuracy Class').selectOption('0.5');
+    if (type === 'CT') {
+      await page.getByPlaceholder('Number of cores', {exact: true}).fill('3');
+      await select('Core 2 Type *').selectOption('ps');
+      await select('Core 3 Type *').selectOption('protection');
+    }
+    await page.getByRole('combobox', {name: 'Core 1 accuracy class', exact: true}).selectOption('0.5');
     if (type === 'CT') {
       await select('Primary Current *').selectOption('200');
-      await page.getByText('Select Vendors', { exact: true }).click();
-      await page.getByText('1 - ABC Electricals', { exact: true }).click();
-      await page.getByRole('button', { name: 'Close', exact: true }).click();
+      for (let core = 0; core < 3; core++) {
+        await page.getByText('Select Vendors', { exact: true }).first().click();
+        await page.getByRole('checkbox', {name: /ABC Electricals/}).check();
+        await page.getByRole('button', { name: 'Close', exact: true }).click();
+      }
     } else {
       await select('Rated Primary Voltage *').selectOption({ index: 1 });
       await select('Rated Secondary Voltage *').selectOption({ index: 1 });
     }
     await page.getByPlaceholder('e.g., 15 VA').fill('15');
+    if (type === 'CT') {
+      await submit.click();
+      await expect(page.getByText('Select the accuracy class for Core 2.', {exact: true})).toBeVisible();
+      await expect(page.getByText('Select the accuracy class for Core 3.', {exact: true})).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Assign Testing - Worker Assignment' })).toHaveCount(0);
+      await page.getByRole('combobox', {name: 'Core 2 accuracy class', exact: true}).selectOption('0.2s');
+      await page.getByRole('combobox', {name: 'Core 3 accuracy class', exact: true}).selectOption('5P');
+    }
     await submit.click();
     await expect(page.getByRole('heading', { name: 'Assign Testing - Worker Assignment', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Back to Order Form', exact: true }).click();
@@ -65,6 +80,7 @@ for (const type of ['CT', 'PT']) {
     expect(order.isApproved).toBe(false);
     expect(order.assignments).toHaveLength(workers.length);
     expect(order.coreDetails[0].accuracyClass).toBe('0.5');
+    if (type === 'CT') expect(order.coreDetails.map(core => core.accuracyClass)).toEqual(['0.5', '0.2s', '5P']);
     await loginViaUI(page, 'ADM001');
     await adminPage(page, 'Orders & Stock', 'View Orders', 'Orders List');
     await page.getByPlaceholder('Search by Order ID, Client Name, or Transformer').fill(order.jobId);

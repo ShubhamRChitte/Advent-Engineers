@@ -26,6 +26,7 @@ router.get("/api/reports/:id", isAuthenticated, async (req, res) => {
     if (!transformer) {
       return res.status(404).json({ success: false, message: "Report not found" });
     }
+    transformer = require('../utils/secondaryReport').currentSecondaryReport(transformer);
 
     // Attempt to fetch Heating Record from separate collection if needed (for PT or modern CT modules)
     let heatingRecordFromCollection = null;

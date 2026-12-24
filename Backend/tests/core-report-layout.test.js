@@ -27,4 +27,15 @@ describe('Replacement report row placement', () => {
     expect(result.groups[0].tableData[14].internalCoreNo).toBe('REPLACEMENT');
     expect(layout({...input, reportData: result.groups}, 'append').groups[0].tableData).toHaveLength(15);
   });
+  it('merges older Used replacement sheets with identical headers even without an old/new audit link', () => {
+    const input = {reportData: [sheet('ORIGINAL'), sheet('REPLACEMENT-ONE'), sheet('LEGACY-USED')], coreReplacements: [{coreType: 'PS', newCoreId: 'REPLACEMENT-ONE'}], coreReplacementLayoutTypes: ['PS']};
+    const before = structuredClone(input);
+    expect(layout(input, 'append').groups.map(group => group.tableData.map(row => row.internalCoreNo))).toEqual([['ORIGINAL', 'REPLACEMENT-ONE', 'LEGACY-USED']]);
+    expect(layout(input, 'separate').groups).toHaveLength(3);
+    expect(input).toEqual(before);
+  });
+  it('combines all compatible replacement-only sheets, but keeps different signatures and specifications separate', () => {
+    const input = {reportData: [sheet('REPLACEMENT-ONE'), sheet('REPLACEMENT-TWO'), sheet('OTHER-TESTER', {testedBy: 'Other'})], coreReplacementLayoutTypes: ['PS']};
+    expect(layout(input, 'append').groups.map(group => group.tableData.map(row => row.internalCoreNo))).toEqual([['REPLACEMENT-ONE', 'REPLACEMENT-TWO'], ['OTHER-TESTER']]);
+  });
 });

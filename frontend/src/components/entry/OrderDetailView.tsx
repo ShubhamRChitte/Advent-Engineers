@@ -1,4 +1,6 @@
 import { useRouteState } from '../../utils/useRouteState';
+import './OrderDetailView.css';
+import {orderCoreClassInfo} from '../../utils/orderCoreClassInfo';
 import { formatVoltage } from '@/utils/formatVoltage';
 import { useState, useEffect } from 'react';
 import axios from '@/utils/axiosConfig';
@@ -21,16 +23,18 @@ import {
 } from 'lucide-react';
 
 
+type TestStatus = 'Complete' | 'Pending' | 'In Progress' | 'Rejected' | 'Admin Review';
+
 interface TransformerUnit {
   id: string;
   transformerId: string;
-  coreTestStatus: 'Complete' | 'Pending' | 'In Progress' | 'Rejected';
-  secondaryTestStatus: 'Complete' | 'Pending' | 'In Progress' | 'Rejected';
-  primaryTestStatus: 'Complete' | 'Pending' | 'In Progress' | 'Rejected';
-  heatingStatus: 'Complete' | 'Pending' | 'In Progress' | 'Rejected';
-  finalTestStatus: 'Complete' | 'Pending' | 'In Progress' | 'Rejected';
-  ptTestStatus?: 'Complete' | 'Pending' | 'In Progress' | 'Rejected';
-  reportStatus: 'Open' | 'In Progress' | 'Pending';
+  coreTestStatus: TestStatus;
+  secondaryTestStatus: TestStatus;
+  primaryTestStatus: TestStatus;
+  heatingStatus: TestStatus;
+  finalTestStatus: TestStatus;
+  ptTestStatus?: TestStatus;
+  reportStatus: 'Open' | 'In Progress' | 'Pending' | 'Complete';
 }
 
 interface Order {
@@ -45,6 +49,9 @@ interface Order {
   orderDate: string;
   status: string;
   
+  completionStages?: {core?: boolean};
+  reportData?: Array<{tableData?: unknown[]}>;
+
   // Technical Specs
   noOfCores?: number;
   coreDetails?: Array<{
@@ -197,24 +204,7 @@ export function OrderDetailView({ order, onBack }: OrderDetailViewProps) {
     .filter(unit => unit.transformerId.toLowerCase().includes(searchQuery.toLowerCase()))
     .sort((a, b) => a.transformerId.localeCompare(b.transformerId, undefined, { numeric: true, sensitivity: 'base' }));
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'Complete':
-        return 'bg-green-100 text-green-700 border-green-300';
-      case 'Pending':
-        return 'bg-red-100 text-red-700 border-red-300';
-      case 'In Progress':
-        return 'bg-blue-100 text-blue-700 border-blue-300';
-      case 'Rejected':
-        return 'bg-gray-100 text-gray-700 border-gray-300';
-      case 'Open':
-        return 'bg-green-100 text-green-700 border-green-300';
-      case 'Admin Review':
-        return 'bg-red-200 text-red-900 border-red-500 font-bold';
-      default:
-        return 'bg-yellow-100 text-yellow-700 border-yellow-300';
-    }
-  };
+  const getStatusColor = (status: string) => 'order-unit-status order-unit-status--' + (status === 'Complete' || status === 'Open' ? 'complete' : status === 'In Progress' ? 'progress' : status === 'Rejected' || status === 'Admin Review' ? 'review' : 'pending');
 
   const getStatusIcon = (status: string) => {
     switch (status) {
@@ -312,21 +302,35 @@ export function OrderDetailView({ order, onBack }: OrderDetailViewProps) {
       heatingComplete,
       finalComplete,
       ptComplete,
-      coreRemaining: order.quantity - coreComplete,
-      secondaryRemaining: order.quantity - secondaryComplete,
-      primaryRemaining: order.quantity - primaryComplete,
-      heatingRemaining: order.quantity - heatingComplete,
-      finalRemaining: order.quantity - finalComplete,
-      ptRemaining: order.quantity - ptComplete,
     };
   };
 
   const testingStats = getTestingStateStats();
+  const coreComplete = order.completionStages?.core === true || (transformerUnits.length > 0 && transformerUnits.every(unit => unit.coreTestStatus === 'Complete'));
+  const hasCoreReport = coreComplete || !!order.reportData?.some(group => group.tableData?.length);
+  const statuses = (unit: TransformerUnit) => isPT ? [unit.ptTestStatus] : [unit.coreTestStatus, unit.secondaryTestStatus, unit.primaryTestStatus, unit.finalTestStatus];
+  const rejectedCount = transformerUnits.filter(unit => statuses(unit).some(status => status === 'Rejected' || status === 'Admin Review')).length;
+  const inProgressCount = transformerUnits.filter(unit => !isAllTestsComplete(unit) && !statuses(unit).some(status => status === 'Rejected' || status === 'Admin Review') && statuses(unit).some(status => status === 'In Progress' || status === 'Complete')).length;
+  const progressStages = isPT ? [{label: 'PT Final Testing', complete: testingStats.ptComplete}] : [
+    {label: 'Core Testing', complete: coreComplete ? order.quantity : testingStats.coreComplete},
+    {label: 'After Secondary Testing', complete: testingStats.secondaryComplete},
+    {label: 'After Primary Testing', complete: testingStats.primaryComplete},
+    {label: 'CT Final Test', complete: testingStats.finalComplete},
+  ];
+
+  const handleViewCoreReport = () => {
+    sessionStorage.setItem('admin_selectedOrderId', order._id || order.id);
+    localStorage.setItem('admin_activeView', 'view-orders');
+    localStorage.setItem('system_admin_activeView', 'view-orders');
+    const from = encodeURIComponent(window.location.href);
+    window.location.href = '/admin/report/' + encodeURIComponent(order.orderId) + '?type=core&scope=order&from=' + from;
+  };
+
 
 
 
   return (
-    <div className="space-y-6">
+    <div className="order-detail-view space-y-6">
       {/* Header */}
       <div className="flex items-center gap-4">
         <Button variant="outline" size="sm" onClick={onBack} className="gap-2">
@@ -495,11 +499,16 @@ export function OrderDetailView({ order, onBack }: OrderDetailViewProps) {
                     </tr>
                   </thead>
                   <tbody>
-                    {order.coreDetails.map((core, idx) => (
+                    {order.coreDetails.map((core, idx) => {
+                      const classInfo = orderCoreClassInfo(order.coreDetails || [], idx, rawTransformers);
+                      return (
                       <tr key={idx} className="border-b border-gray-200 last:border-0 hover:bg-gray-100/50">
                         <td className="px-4 py-2 font-medium">Core {idx + 1}</td>
                         <td className="px-4 py-2 text-blue-700 font-medium capitalize">{core.coreType}</td>
-                        <td className="px-4 py-2 font-mono">{core.accuracyClass || 'N/A'}</td>
+                        <td className="px-4 py-2 font-mono">
+                          {classInfo.requiredClass || 'Not specified'}
+                          {!classInfo.requiredClass && classInfo.testedClasses.length > 0 && <span className="order-tested-class">Tested as {classInfo.testedClasses.join(', ')}; order class not recorded</span>}
+                        </td>
                         {!isPT && <td className="px-4 py-2">{core.secondaryCurrent ? `${core.secondaryCurrent}A` : 'N/A'}</td>}
                         {!isPT && (
                           <td className="px-4 py-2 text-gray-500">
@@ -516,7 +525,7 @@ export function OrderDetailView({ order, onBack }: OrderDetailViewProps) {
                           </td>
                         )}
                       </tr>
-                    ))}
+                    );})}
                   </tbody>
                 </table>
               </div>
@@ -538,6 +547,16 @@ export function OrderDetailView({ order, onBack }: OrderDetailViewProps) {
         </div>
       </Card>
 
+      {!isPT && <section className="order-core-report" aria-label="Order Core Testing report">
+        <div className="order-core-description">
+          <span className="order-core-icon"><FileText aria-hidden="true" /></span>
+          <div><h3>Core Testing</h3><p>One shared report for all {order.quantity} transformers in this order.</p></div>
+        </div>
+        <div className="order-core-actions"><span className={getStatusColor(coreComplete ? 'Complete' : hasCoreReport ? 'In Progress' : 'Pending')}>{getStatusIcon(coreComplete ? 'Complete' : hasCoreReport ? 'In Progress' : 'Pending')}{coreComplete ? 'Complete' : hasCoreReport ? 'In Progress' : 'Pending'}</span>
+          <Button variant="outline" onClick={handleViewCoreReport} disabled={!hasCoreReport} className="order-core-report-button"><FileText aria-hidden="true" />View Core Testing Report</Button>
+        </div>
+      </section>}
+
       {/* Transformers Table */}
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
@@ -549,10 +568,9 @@ export function OrderDetailView({ order, onBack }: OrderDetailViewProps) {
                   <th className="text-center p-4 font-medium text-gray-700">PT Final Testing</th>
                 ) : (
                   <>
-                    <th className="text-center p-4 font-medium text-gray-700">Core Testing</th>
                     <th className="text-center p-4 font-medium text-gray-700">After Secondary</th>
                     <th className="text-center p-4 font-medium text-gray-700">After Primary</th>
-                    <th className="text-center p-4 font-medium text-gray-700">Final Testing</th>
+                    <th className="text-center p-4 font-medium text-gray-700">CT Final Test</th>
                   </>
                 )}
                 <th className="text-center p-4 font-medium text-gray-700">Report</th>
@@ -596,27 +614,6 @@ export function OrderDetailView({ order, onBack }: OrderDetailViewProps) {
                       </td>
                     ) : (
                       <>
-                        {/* Core Test */}
-                        <td className="p-4">
-                          <div className="flex flex-col items-center gap-2">
-                            <Badge className={`${getStatusColor(unit.coreTestStatus)} flex items-center gap-1`}>
-                              {getStatusIcon(unit.coreTestStatus)}
-                              {unit.coreTestStatus}
-                            </Badge>
-                            {unit.coreTestStatus === 'Complete' && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="text-xs h-7 gap-1"
-                                onClick={() => handleViewReport(unit.transformerId, 'Core Test')}
-                              >
-                                <FileText className="w-3 h-3" />
-                                View Report
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-
                         {/* After Secondary Test */}
                         <td className="p-4">
                           <div className="flex flex-col items-center gap-2">
@@ -692,7 +689,7 @@ export function OrderDetailView({ order, onBack }: OrderDetailViewProps) {
                         {allComplete && (
                           <Button
                             size="sm"
-                            className="bg-green-600 hover:bg-green-700 text-xs h-8 gap-1"
+                            className="order-full-report-button text-xs h-8 gap-1"
                             onClick={() => handleDownloadFullReport(unit.transformerId)}
                           >
                             <Download className="w-3 h-3" />
@@ -717,254 +714,31 @@ export function OrderDetailView({ order, onBack }: OrderDetailViewProps) {
         )}
       </Card>
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card className="p-4 bg-green-50 border-green-200">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm text-gray-600">All Tests Complete</p>
-              <p className="text-2xl font-bold text-green-700 mt-1">{completedCount}</p>
-            </div>
-            <CheckCircle2 className="w-8 h-8 text-green-600" />
-          </div>
-        </Card>
+      <section className="order-summary-grid" aria-label="Transformer testing summary">
+        {[
+          {label: 'All tests complete', count: completedCount},
+          {label: 'In progress', count: inProgressCount},
+          {label: 'Not started', count: Math.max(0, order.quantity - completedCount - inProgressCount - rejectedCount)},
+          {label: 'Needs review', count: rejectedCount},
+        ].map(metric => <div className="order-summary-metric" key={metric.label}>
+          <span>{metric.label}</span><strong>{metric.count}</strong>
+        </div>)}
+      </section>
 
-        <Card className="p-4 bg-blue-50 border-blue-200">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm text-gray-600">In Progress</p>
-              <p className="text-2xl font-bold text-blue-700 mt-1">
-                {transformerUnits.filter(u =>
-                  isPT 
-                    ? u.ptTestStatus === 'In Progress' 
-                    : [u.coreTestStatus, u.secondaryTestStatus, u.primaryTestStatus, u.finalTestStatus]
-                        .includes('In Progress')
-                ).length}
-              </p>
-            </div>
-            <AlertCircle className="w-8 h-8 text-blue-600" />
-          </div>
-        </Card>
-
-        <Card className="p-4 bg-red-50 border-red-200">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm text-gray-600">Pending</p>
-              <p className="text-2xl font-bold text-red-700 mt-1">
-                {order.quantity - completedCount}
-              </p>
-            </div>
-            <Clock className="w-8 h-8 text-red-600" />
-          </div>
-        </Card>
-
-        <Card className="p-4 bg-gray-50 border-gray-200">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm text-gray-600">Rejected</p>
-              <p className="text-2xl font-bold text-gray-700 mt-1">
-                {transformerUnits.filter(u =>
-                  isPT
-                    ? u.ptTestStatus === 'Rejected'
-                    : [u.coreTestStatus, u.secondaryTestStatus, u.primaryTestStatus, u.finalTestStatus]
-                        .includes('Rejected')
-                ).length}
-              </p>
-            </div>
-            <XCircle className="w-8 h-8 text-gray-600" />
-          </div>
-        </Card>
-      </div>
-
-      {/* Testing State Tracking */}
-      <Card className="p-6">
-        <h3 className="mb-4">Testing Progress Tracking</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Current State of Testing */}
-          <div>
-            <h4 className="mb-3 text-blue-700">Current State of Testing</h4>
-            <div className="space-y-3">
-              {isPT ? (
-                <div className="bg-purple-50 border border-purple-200 rounded-lg p-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm font-medium text-gray-700">PT Final Testing</span>
-                    <Badge className="bg-purple-600 text-white">{testingStats.ptComplete} Completed</Badge>
-                  </div>
-                  <div className="w-full bg-purple-200 rounded-full h-2">
-                    <div
-                      className="bg-purple-600 h-2 rounded-full transition-all"
-                      style={{ width: `${(testingStats.ptComplete / order.quantity) * 100}%` }}
-                    />
-                  </div>
-                  <p className="text-xs text-gray-600 mt-1">
-                    {testingStats.ptComplete} out of {order.quantity} transformers
-                  </p>
-                </div>
-              ) : (
-                <>
-                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm font-medium text-gray-700">Core Testing</span>
-                      <Badge className="bg-blue-600 text-white">{testingStats.coreComplete} Completed</Badge>
-                    </div>
-                    <div className="w-full bg-blue-200 rounded-full h-2">
-                      <div
-                        className="bg-blue-600 h-2 rounded-full transition-all"
-                        style={{ width: `${(testingStats.coreComplete / order.quantity) * 100}%` }}
-                      />
-                    </div>
-                    <p className="text-xs text-gray-600 mt-1">
-                      {testingStats.coreComplete} out of {order.quantity} transformers
-                    </p>
-                  </div>
-
-                  <div className="bg-purple-50 border border-purple-200 rounded-lg p-4">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm font-medium text-gray-700">After Secondary Testing</span>
-                      <Badge className="bg-purple-600 text-white">{testingStats.secondaryComplete} Completed</Badge>
-                    </div>
-                    <div className="w-full bg-purple-200 rounded-full h-2">
-                      <div
-                        className="bg-purple-600 h-2 rounded-full transition-all"
-                        style={{ width: `${(testingStats.secondaryComplete / order.quantity) * 100}%` }}
-                      />
-                    </div>
-                    <p className="text-xs text-gray-600 mt-1">
-                      {testingStats.secondaryComplete} out of {order.quantity} transformers
-                    </p>
-                  </div>
-
-                  <div className="bg-orange-50 border border-orange-200 rounded-lg p-4">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm font-medium text-gray-700">After Primary Testing</span>
-                      <Badge className="bg-orange-600 text-white">{testingStats.primaryComplete} Completed</Badge>
-                    </div>
-                    <div className="w-full bg-orange-200 rounded-full h-2">
-                      <div
-                        className="bg-orange-600 h-2 rounded-full transition-all"
-                        style={{ width: `${(testingStats.primaryComplete / order.quantity) * 100}%` }}
-                      />
-                    </div>
-                    <p className="text-xs text-gray-600 mt-1">
-                      {testingStats.primaryComplete} out of {order.quantity} transformers
-                    </p>
-                  </div>
-
-
-
-                  <div className="bg-green-50 border border-green-200 rounded-lg p-4">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm font-medium text-gray-700">Final Testing</span>
-                      <Badge className="bg-green-600 text-white">{testingStats.finalComplete} Completed</Badge>
-                    </div>
-                    <div className="w-full bg-green-200 rounded-full h-2">
-                      <div
-                        className="bg-green-600 h-2 rounded-full transition-all"
-                        style={{ width: `${(testingStats.finalComplete / order.quantity) * 100}%` }}
-                      />
-                    </div>
-                    <p className="text-xs text-gray-600 mt-1">
-                      {testingStats.finalComplete} out of {order.quantity} transformers
-                    </p>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Remaining State of Testing */}
-          <div>
-            <h4 className="mb-3 text-red-700">Remaining State of Testing</h4>
-            <div className="space-y-3">
-              {isPT ? (
-                <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm font-medium text-gray-700">PT Final Testing</span>
-                    <Badge className="bg-red-600 text-white">{testingStats.ptRemaining} Remaining</Badge>
-                  </div>
-                  <div className="w-full bg-red-200 rounded-full h-2">
-                    <div
-                      className="bg-red-600 h-2 rounded-full transition-all"
-                      style={{ width: `${(testingStats.ptRemaining / order.quantity) * 100}%` }}
-                    />
-                  </div>
-                  <p className="text-xs text-gray-600 mt-1">
-                    {testingStats.ptRemaining} out of {order.quantity} transformers pending
-                  </p>
-                </div>
-              ) : (
-                <>
-                  <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm font-medium text-gray-700">Core Testing</span>
-                      <Badge className="bg-red-600 text-white">{testingStats.coreRemaining} Remaining</Badge>
-                    </div>
-                    <div className="w-full bg-red-200 rounded-full h-2">
-                      <div
-                        className="bg-red-600 h-2 rounded-full transition-all"
-                        style={{ width: `${(testingStats.coreRemaining / order.quantity) * 100}%` }}
-                      />
-                    </div>
-                    <p className="text-xs text-gray-600 mt-1">
-                      {testingStats.coreRemaining} out of {order.quantity} transformers pending
-                    </p>
-                  </div>
-
-                  <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm font-medium text-gray-700">After Secondary Testing</span>
-                      <Badge className="bg-red-600 text-white">{testingStats.secondaryRemaining} Remaining</Badge>
-                    </div>
-                    <div className="w-full bg-red-200 rounded-full h-2">
-                      <div
-                        className="bg-red-600 h-2 rounded-full transition-all"
-                        style={{ width: `${(testingStats.secondaryRemaining / order.quantity) * 100}%` }}
-                      />
-                    </div>
-                    <p className="text-xs text-gray-600 mt-1">
-                      {testingStats.secondaryRemaining} out of {order.quantity} transformers pending
-                    </p>
-                  </div>
-
-                  <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm font-medium text-gray-700">After Primary Testing</span>
-                      <Badge className="bg-red-600 text-white">{testingStats.primaryRemaining} Remaining</Badge>
-                    </div>
-                    <div className="w-full bg-red-200 rounded-full h-2">
-                      <div
-                        className="bg-red-600 h-2 rounded-full transition-all"
-                        style={{ width: `${(testingStats.primaryRemaining / order.quantity) * 100}%` }}
-                      />
-                    </div>
-                    <p className="text-xs text-gray-600 mt-1">
-                      {testingStats.primaryRemaining} out of {order.quantity} transformers pending
-                    </p>
-                  </div>
-
-
-
-                  <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm font-medium text-gray-700">Final Testing</span>
-                      <Badge className="bg-red-600 text-white">{testingStats.finalRemaining} Remaining</Badge>
-                    </div>
-                    <div className="w-full bg-red-200 rounded-full h-2">
-                      <div
-                        className="bg-red-600 h-2 rounded-full transition-all"
-                        style={{ width: `${(testingStats.finalRemaining / order.quantity) * 100}%` }}
-                      />
-                    </div>
-                    <p className="text-xs text-gray-600 mt-1">
-                      {testingStats.finalRemaining} out of {order.quantity} transformers pending
-                    </p>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
+      <section className="order-testing-progress" aria-label="Testing Progress Tracking">
+        <div className="order-progress-heading"><h3>Testing progress</h3><p>Completed transformers at each testing stage</p></div>
+        <div className="order-progress-list">
+          {progressStages.map(stage => {
+            const percentage = order.quantity > 0 ? Math.min(100, Math.max(0, Math.round(stage.complete / order.quantity * 100))) : 0;
+            return <div className="order-progress-row" key={stage.label}>
+              <div className="order-progress-label"><span>{stage.label}</span><span><strong>{stage.complete}</strong> / {order.quantity} complete</span></div>
+              <div role="progressbar" aria-label={stage.label} aria-valuemin={0} aria-valuemax={order.quantity || 1} aria-valuenow={stage.complete} aria-valuetext={stage.complete + ' of ' + order.quantity + ' transformers complete'} className="order-progress-track">
+                <div className="order-progress-fill" style={{width: percentage + '%'}} />
+              </div>
+            </div>;
+          })}
         </div>
-      </Card>
+      </section>
 
       {/* Report Modal removed */}
     </div>

@@ -26,7 +26,7 @@ function coreSlots(order, unit) {
     used[type] = sequence + 1;
     const ids = [...new Set((history[type + '_results'] || []).map(result => result.internalCoreNo || result.coreId).filter(Boolean))];
     const saved = history.coreAssignments?.find(slot => slot.coreNumber === index + 1);
-    return {coreNumber: index + 1, coreType: type, accuracyClass: core.accuracyClass || '', coreId: saved?.coreId || ids[sequence] || (sequence === 0 ? history[type + 'CoreId'] || '' : '')};
+    return {coreNumber: index + 1, coreType: type, accuracyClass: core.accuracyClass || core.protectionClass || core.class || '', coreId: saved?.coreId || ids[sequence] || (sequence === 0 ? history[type + 'CoreId'] || '' : '')};
   });
 }
 function passing(record, type) {

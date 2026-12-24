@@ -136,6 +136,9 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
       }
       return updated;
     });
+    if (coreConfigs.every((core, position) => (position === index ? value : core.accuracyClass).trim())) {
+      setFormErrors(previous => {const next = {...previous}; delete next['coreAccuracy']; return next;});
+    }
   };
 
 
@@ -196,6 +199,7 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
       ...(transformerType === 'PT' ? { ratedPrimaryVoltage, ratedSecondaryVoltage } : { primaryCurrents: primaryCurrents.join(',') }) };
     const errors = Object.fromEntries(Object.entries(values).map(([field, value]) => [field, validateOrderField(field, value)]).filter(([, error]) => error)) as Record<string, string>;
     if (transformerType === 'CT' && coreConfigs.some(core => !core.vendorNo)) errors.coreConfigs = 'Select a vendor for each core.';
+    if (coreConfigs.some(core => !core.accuracyClass.trim())) errors['coreAccuracy'] = 'Select an accuracy class for each core.';
     if (Object.keys(errors).length > 0) {
       setFormErrors(errors);
       requestAnimationFrame(() => { const field = document.querySelector<HTMLElement>('[aria-invalid="true"]'); field?.focus(); field?.scrollIntoView({ block: "center", behavior: "smooth" }); });
@@ -529,7 +533,7 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
           {/* Core Configuration - Show if cores >= 1 */}
           {parseInt(numberOfCores) > 0 && (
             <div className="space-y-4">
-              <h3 className="pb-2 border-b-2 border-gray-200">Core Configuration</h3>
+              <h3 id="order-coreAccuracy" tabIndex={-1} className="pb-2 border-b-2 border-gray-200">Core Configuration</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {coresArray.map((_, index) => (
                   <div key={index} className="flex flex-col gap-2">
@@ -547,8 +551,12 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
                     {coreConfigs[index]?.coreType && (
                       <div className="mt-2 space-y-2">
                         <div>
-                          <Label>Accuracy Class</Label>
+                          <Label htmlFor={'order-core-class-' + index}>Accuracy Class</Label>
                           <select
+                            id={'order-core-class-' + index}
+                            aria-label={'Core ' + (index + 1) + ' accuracy class'}
+                            aria-invalid={!!formErrors['coreAccuracy'] && !coreConfigs[index]?.accuracyClass}
+                            required
                             value={coreConfigs[index]?.accuracyClass || ''}
                             onChange={(e) => handleCoreAccuracyChange(index, e.target.value)}
                             className="w-full mt-1 h-10 px-3 rounded-md border border-gray-300 bg-white"
@@ -594,6 +602,7 @@ export function EnhancedOrderForm({ transformer, allVendors, onSubmit, onBack, i
                               <option value="0.2s">0.2s</option>
                             )}
                           </select>
+                          {formErrors['coreAccuracy'] && !coreConfigs[index]?.accuracyClass && <p role="alert" className="text-xs text-red-600">Select the accuracy class for Core {index + 1}.</p>}
                         </div>
 
 
