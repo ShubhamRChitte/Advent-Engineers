@@ -1,5 +1,6 @@
 import { formatDate } from '@/utils/formatDate';
 import { formatVoltage } from '@/utils/formatVoltage';
+import { validatePTMeteringUI, validatePTProtectionUI } from './PTPretestReport';
 import { useState, useEffect } from 'react';
 import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
@@ -63,7 +64,12 @@ export function PTTransformersList({ order, onStartTest, onBack, testStage = 'fi
 
   const historyKey = testStage === 'pretest' ? 'pt_pretest_test' : 'pt_test';
 
-  const checkIfPTReportIsComplete = (transformer: any, isHeatingApproved: boolean) => {
+  const checkIfPTReportIsComplete = (
+    transformer: any,
+    isHeatingApproved: boolean,
+    meteringLimits?: any,
+    protectionLimits?: any
+  ) => {
     const ptTest = transformer.testHistory?.[historyKey];
 
     // If no core test data at all, obviously not complete
@@ -73,13 +79,67 @@ export function PTTransformersList({ order, onStartTest, onBack, testStage = 'fi
     const preTesting = ptTest.preTesting || {};
     
     if (testStage === 'pretest') {
-        let hasSavedData = false;
-        Object.values(preTesting).forEach((coreData: any) => {
-            if (coreData && (coreData.ratioError100 || coreData.phaseError100 || coreData.ratioError25 || coreData.phaseError25)) {
-                hasSavedData = true;
-            }
+        if (!meteringLimits || !protectionLimits) return false;
+        const cores = Array.isArray(order.coreDetails) && order.coreDetails.length > 0
+          ? order.coreDetails
+          : (Array.isArray(order.coreConfigs) ? order.coreConfigs : []);
+        if (cores.length === 0) return false;
+
+        let countMetering = 0;
+        let countProtection = 0;
+        let countPS = 0;
+        const parseStrictNumeric = (value: unknown) => {
+          if (value === null || value === undefined) return NaN;
+          const trimmed = String(value).trim();
+          if (!trimmed || trimmed.toUpperCase() === 'N/A') return NaN;
+          const num = Number(trimmed);
+          return Number.isFinite(num) ? num : NaN;
+        };
+
+        return cores.every((core: any) => {
+          const type = typeof core === 'string' ? core : core?.coreType;
+          const acc = typeof core === 'string' ? '' : core?.accuracyClass;
+          const lower = String(type || '').toLowerCase();
+          let coreId = '';
+          let isProtection = false;
+          let coreClass = acc || order.accuracyClass || '0.2';
+
+          if (lower === 'metering') {
+            countMetering++;
+            coreId = countMetering > 1 ? `metering${countMetering}` : 'metering';
+          } else if (lower === 'protection') {
+            countProtection++;
+            coreId = `protection${countProtection}`;
+            isProtection = true;
+            coreClass = acc || '3P';
+          } else if (lower === 'ps') {
+            countPS++;
+            coreId = `ps${countPS}`;
+            coreClass = acc || 'PX';
+          } else {
+            return false;
+          }
+
+          const row = preTesting[coreId];
+          if (!row) return false;
+
+          const r100 = row.ratioError100;
+          const p100 = row.phaseError100;
+          const r25 = row.ratioError25;
+          const p25 = row.phaseError25;
+          if (![r100, p100, r25, p25].every(v => Number.isFinite(parseStrictNumeric(v)))) {
+            return false;
+          }
+
+          const v100 = isProtection
+            ? validatePTProtectionUI(coreClass, r100, p100, protectionLimits)
+            : validatePTMeteringUI(coreClass, r100, p100, meteringLimits);
+          const v25 = isProtection
+            ? validatePTProtectionUI(coreClass, r25, p25, protectionLimits)
+            : validatePTMeteringUI(coreClass, r25, p25, meteringLimits);
+
+          return v100.isPass === true && v25.isPass === true;
         });
-        return hasSavedData;
     }
 
     // For Final Testing, check if pre-testing has at least one core filled
@@ -137,14 +197,41 @@ export function PTTransformersList({ order, onStartTest, onBack, testStage = 'fi
       try {
         const orderId = order._id;
         
-        // Parallel fetch for transformers and heating records
-        const [transformersRes, heatingRes] = await Promise.all([
+        // Parallel fetch for transformers, heating records, and (for pretest) PT accuracy limits
+        const [transformersRes, heatingRes, metRes, protRes] = await Promise.all([
           axios.get(`/transformers/order/${orderId}`, { withCredentials: true }),
           axios.get(`/heating-record/${orderId}/33KV_PT`, { withCredentials: true }).catch(err => {
              console.warn("No heating record found or error:", err);
              return { data: { success: false, data: { blocks: [] } } };
-          })
+          }),
+          testStage === 'pretest'
+            ? axios.get(`/accuracy-limits/metering?transformerType=PT`, { withCredentials: true }).catch(() => ({ data: [] }))
+            : Promise.resolve({ data: null }),
+          testStage === 'pretest'
+            ? axios.get(`/accuracy-limits/protection?transformerType=PT`, { withCredentials: true }).catch(() => ({ data: [] }))
+            : Promise.resolve({ data: null })
         ]);
+
+        let ptMeteringLimits: any = undefined;
+        let ptProtectionLimits: any = undefined;
+        if (testStage === 'pretest' && Array.isArray(metRes.data) && Array.isArray(protRes.data)) {
+          ptMeteringLimits = {};
+          metRes.data.forEach((item: any) => {
+            if (item.limits && item.limits.length > 0) {
+              ptMeteringLimits[item.accuracyClass] = {
+                ratioLimit: item.limits[0].ratioLimit,
+                phaseLimit: item.limits[0].phaseLimit
+              };
+            }
+          });
+          ptProtectionLimits = {};
+          protRes.data.forEach((item: any) => {
+            ptProtectionLimits[item.protectionClass] = {
+              ratioLimit: item.maxCurrentError,
+              phaseLimit: item.maxPhaseError
+            };
+          });
+        }
 
         const dbTransformers = transformersRes.data;
         const blocks = (heatingRes.data?.data?.blocks || heatingRes.data?.blocks || []);
@@ -201,7 +288,7 @@ export function PTTransformersList({ order, onStartTest, onBack, testStage = 'fi
           if (isApproved) {
             currentStatus = 'approved';
           } else if (hasPtTest || isHeatingApproved) {
-            const isComplete = checkIfPTReportIsComplete({ ...t, cores: coresList }, isHeatingApproved);
+            const isComplete = checkIfPTReportIsComplete({ ...t, cores: coresList }, isHeatingApproved, ptMeteringLimits, ptProtectionLimits);
             currentStatus = isComplete ? 'completed' : 'in-progress';
           }
 

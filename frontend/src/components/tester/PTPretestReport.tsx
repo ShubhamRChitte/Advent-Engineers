@@ -119,14 +119,14 @@ export function PTPretestReport({ order, transformer, onBack, user, noTimer = fa
   const [dbMeteringLimits, setDbMeteringLimits] = useState<any>(null);
 
   // ── PT Delay Timer (tracking-only, non-blocking) ─────────────────────────
-  const { timeLeftMs, isOverdue, expectedMinutes, endTimer } = usePTTimer({
+  const { timeLeftMs, isOverdue, expectedMinutes, pauseTimer, endTimer } = usePTTimer({
     transformerId: transformer?._id || '',
     orderId:       order?._id || '',
     jobId:         order?.jobId || '',
     stage:         'pt_pretest',
     testerName:    user?.name || user?.fullName || 'PT Testing Engineer',
     role:          'pt-pretester',
-    enabled:       !noTimer && !isReadOnly && !!transformer?._id
+    enabled:       !noTimer && !isReadOnly && !loading && transformersData.length > 0 && !!transformer?._id
   });
   const [dbProtectionLimits, setDbProtectionLimits] = useState<any>(null);
 
@@ -436,7 +436,7 @@ export function PTPretestReport({ order, transformer, onBack, user, noTimer = fa
         if (responses.every(r => r.data.success)) {
             markSaved();
             toast.success(`Successfully submitted ${payloads.length} PT core test reports.`);
-            if (!noTimer) endTimer(); // Record timer end for delay tracking
+            if (!noTimer) await pauseTimer(); // Pause and preserve cumulative active time until approval
             setIsReadOnly(true);
         }
     } catch (err: any) {
@@ -480,34 +480,75 @@ export function PTPretestReport({ order, transformer, onBack, user, noTimer = fa
     }
   };
 
-  const handleAddToFailed = async () => {
-    if (!window.confirm('Are you sure you want to mark this transformer as failed? The timer will be stopped and the transformer will be moved to the Failed section.')) return;
-    try {
-        const t = activeTabId ? transformersData.find(x => x._id === activeTabId) : transformersData[0];
-        if (!t) return;
-        await axios.post(`/pt-pretests/failed`, {
-            transformerId: t._id,
-            orderId: order._id,
-            jobNumber: order.jobId,
-            reportedBy: user?.name || user?.fullName || 'PT Pretester'
-        }, { withCredentials: true });
-        if (!noTimer) await endTimer();
-        toast.success('Transformer marked as failed.');
-        onBack();
-    } catch (err: any) {
-        console.error('Error marking as failed:', err);
-        toast.error(err.response?.data?.message || 'Failed to mark as failed.');
+  const parseStrictNumeric = (value: unknown) => {
+    if (value === null || value === undefined) return NaN;
+    const trimmed = String(value).trim();
+    if (!trimmed || trimmed.toUpperCase() === 'N/A') return NaN;
+    const num = Number(trimmed);
+    return Number.isFinite(num) ? num : NaN;
+  };
+
+  const getPTPretestApprovalError = (reportDataLocal: any): string | null => {
+    if (activeCores.length === 0) {
+      return 'No PT cores are configured for this order.';
     }
+    if (!dbMeteringLimits || !dbProtectionLimits) {
+      return 'Accuracy limits are still loading. Please wait and try again.';
+    }
+
+    for (const core of activeCores) {
+      const isProtection = core.startsWith('protection');
+      const isPS = core.startsWith('ps');
+      let currentCoreClass = coreClassesMap[core] || order.accuracyClass || '0.2';
+      if (isProtection && !coreClassesMap[core]) currentCoreClass = '3P';
+      if (isPS && !coreClassesMap[core]) currentCoreClass = 'PX';
+
+      const rowDataPre = reportDataLocal?.preTesting?.[core];
+      if (!rowDataPre) {
+        return `Missing required PT Pretesting readings for ${core}.`;
+      }
+
+      const burdens = [
+        { label: '100% Burden', ratioField: 'ratioError100', phaseField: 'phaseError100' },
+        { label: '25% Burden', ratioField: 'ratioError25', phaseField: 'phaseError25' }
+      ];
+
+      for (const burden of burdens) {
+        const ratioRaw = rowDataPre[burden.ratioField];
+        const phaseRaw = rowDataPre[burden.phaseField];
+        if (!Number.isFinite(parseStrictNumeric(ratioRaw))) {
+          return `Missing or invalid Ratio Error for ${core} (${burden.label}).`;
+        }
+        if (!Number.isFinite(parseStrictNumeric(phaseRaw))) {
+          return `Missing or invalid Phase Error for ${core} (${burden.label}).`;
+        }
+
+        const validation = isProtection
+          ? validatePTProtectionUI(currentCoreClass, ratioRaw, phaseRaw, dbProtectionLimits)
+          : validatePTMeteringUI(currentCoreClass, ratioRaw, phaseRaw, dbMeteringLimits);
+
+        if (validation.isPass !== true) {
+          return `${core} (${burden.label}): ${validation.reason || 'Reading is outside acceptable limits.'}`;
+        }
+      }
+    }
+
+    return null;
   };
 
   const handleApproveActiveTransformer = async () => {
     try {
       if (!activeTabId) return;
+      const approvalError = getPTPretestApprovalError(reportsData[activeTabId] || {});
+      if (approvalError) {
+        toast.error(`Cannot approve. ${approvalError} Click Edit to correct the readings and retest.`);
+        return;
+      }
       if (!window.confirm("Are you sure you want to approve this unit and send it to PT Final Testing?")) return;
       
       await axios.put(`/pt-pretests/transformer/${activeTabId}/approve`, {}, { withCredentials: true });
       toast.success("Unit approved and sent to PT Final Testing!");
-      if (!noTimer) endTimer(); // Record timer end for delay tracking
+      if (!noTimer) await endTimer(); // Finalize cumulative timer for delay tracking
       
       if (onApproveSuccess) {
         setTimeout(() => onApproveSuccess(), 1500);
@@ -526,6 +567,14 @@ export function PTPretestReport({ order, transformer, onBack, user, noTimer = fa
       return;
     }
 
+    for (const t of transformersData) {
+      const approvalError = getPTPretestApprovalError(reportsData[t._id] || {});
+      if (approvalError) {
+        toast.error(`Cannot approve. ${approvalError} Click Edit to correct the readings and retest.`);
+        return;
+      }
+    }
+
     try {
       setIsApproving(true);
       const response = await axios.put(
@@ -536,7 +585,7 @@ export function PTPretestReport({ order, transformer, onBack, user, noTimer = fa
 
       if (response.data.success) {
         toast.success(response.data.message || 'PT Pretesting approved successfully!');
-        if (!noTimer) endTimer(); // Record timer end
+        if (!noTimer) await endTimer(); // Finalize cumulative timer for delay tracking
         setTimeout(() => {
           if (onApproveSuccess) onApproveSuccess(); else onBack();
         }, 1000);
@@ -707,6 +756,12 @@ export function PTPretestReport({ order, transformer, onBack, user, noTimer = fa
     return b || 'N/A';
   })();
 
+  const activeApprovalError = activeTabId ? getPTPretestApprovalError(reportsData[activeTabId] || {}) : null;
+  const orderApprovalError = transformersData.reduce<string | null>(
+    (err, t) => err || getPTPretestApprovalError(reportsData[t._id] || {}),
+    null
+  );
+
   return (
     <ResponsiveReport editing={!isReadOnly}>
 <div className="test-report-toolbar no-print">
@@ -720,13 +775,6 @@ export function PTPretestReport({ order, transformer, onBack, user, noTimer = fa
                 {isReadOnly && (
                     <Button variant="outline" size="sm" onClick={() => setIsReadOnly(false)} className="gap-2">
                         <Edit3 className="w-4 h-4" /> Edit
-                    </Button>
-                )}
-
-
-                {!isReadOnly && activeTabId && getTransformerValidations(activeTabId, reportsData[activeTabId] || {}).hasFail && (
-                    <Button variant="destructive" size="sm" onClick={handleAddToFailed} className="gap-2 transition-all duration-200 hover:scale-105 hover:shadow-md">
-                        <AlertTriangle className="w-4 h-4" /> Add to Failed
                     </Button>
                 )}
 
@@ -744,8 +792,10 @@ export function PTPretestReport({ order, transformer, onBack, user, noTimer = fa
                     <Button 
                         variant="default" 
                         size="sm" 
-                        onClick={handleApproveActiveTransformer} 
-                        className="gap-2 bg-purple-600 hover:bg-purple-700 text-white shadow-md transition-all hover:scale-105"
+                        onClick={handleApproveActiveTransformer}
+                        disabled={Boolean(activeApprovalError)}
+                        title={activeApprovalError || undefined}
+                        className="gap-2 bg-purple-600 hover:bg-purple-700 text-white shadow-md transition-all hover:scale-105 disabled:opacity-50 disabled:hover:scale-100"
                     >
                         <CheckCircle className="w-4 h-4" /> Approve Unit
                     </Button>
@@ -860,18 +910,21 @@ export function PTPretestReport({ order, transformer, onBack, user, noTimer = fa
         )}
         {/* Approve Section (Screen Only) */}
         {isReadOnly && (order.status || '').toLowerCase() !== 'pt testing assigned' && !(order.status || '').toLowerCase().includes('pt testing') && (
-          <Card className="p-6 bg-gradient-to-r from-green-50 to-emerald-50 border-2 border-green-200 no-print mt-6 mb-6">
-            <div className="flex items-center justify-between">
+          <Card className={`p-6 border-2 no-print mt-6 mb-6 ${orderApprovalError ? 'bg-amber-50 border-amber-300' : 'bg-gradient-to-r from-green-50 to-emerald-50 border-green-200'}`}>
+            <div className="flex items-center justify-between gap-4">
               <div>
-                <h3 className="text-green-900 font-bold mb-1">Approve & Complete PT Pretesting</h3>
+                <h3 className={`font-bold mb-1 ${orderApprovalError ? 'text-amber-900' : 'text-green-900'}`}>Approve & Complete PT Pretesting</h3>
                 <p className="text-sm text-gray-700">
-                  Click approve to finalize the PT Pretesting report and forward the order to the PT Final Testing section.
+                  {orderApprovalError
+                    ? `Approval blocked: ${orderApprovalError} Click Edit to correct the readings and retest.`
+                    : 'Click approve to finalize the PT Pretesting report and forward the order to the PT Final Testing section.'}
                 </p>
               </div>
               <Button
                 onClick={handleApprove}
-                disabled={isApproving}
-                className="bg-green-600 hover:bg-green-700 gap-2 text-white"
+                disabled={isApproving || Boolean(orderApprovalError)}
+                title={orderApprovalError || undefined}
+                className="bg-green-600 hover:bg-green-700 gap-2 text-white disabled:opacity-50"
                 size="lg"
               >
                 {isApproving ? <Loader2 className="w-5 h-5 animate-spin" /> : <CheckCircle className="w-5 h-5" />}

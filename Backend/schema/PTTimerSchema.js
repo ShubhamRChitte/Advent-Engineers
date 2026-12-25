@@ -11,18 +11,20 @@ const PTTimerSchema = new Schema(
     role:        { type: String, enum: ['pt-pretester', 'pt-tester'], required: true },
     stage:       { type: String, enum: ['pt_pretest', 'pt'], required: true },
 
-    startTime:       { type: Date },
-    endTime:         { type: Date },
-    expectedMinutes: { type: Number }, // from SettingsModel at start time
+    startTime:         { type: Date },
+    lastResumedAt:     { type: Date },
+    endTime:           { type: Date },
+    expectedMinutes:   { type: Number }, // from SettingsModel at start time
+    accumulatedTimeMs: { type: Number, default: 0 },
 
-    // Computed on end
+    // Computed on pause/end
     actualTimeMs: { type: Number, default: 0 },
     delayMs:      { type: Number, default: 0 },
     isDelayed:    { type: Boolean, default: false },
 
     status: {
       type: String,
-      enum: ['In Progress', 'Completed', 'Abandoned'],
+      enum: ['In Progress', 'Paused', 'Completed', 'Abandoned'],
       default: 'In Progress'
     }
   },

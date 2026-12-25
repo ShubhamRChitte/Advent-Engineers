@@ -17,6 +17,7 @@ interface UsePTTimerResult {
   timeLeftMs: number | null;  // null = not started yet
   isOverdue: boolean;
   expectedMinutes: number | null;
+  pauseTimer: () => Promise<void>;
   endTimer: () => Promise<void>;
 }
 
@@ -31,12 +32,13 @@ export function usePTTimer({
 }: UsePTTimerOptions): UsePTTimerResult {
   const [expectedMinutes, setExpectedMinutes] = useState<number | null>(null);
   const [startTime, setStartTime] = useState<Date | null>(null);
+  const [accumulatedTimeMs, setAccumulatedTimeMs] = useState<number>(0);
   const [timeLeftMs, setTimeLeftMs] = useState<number | null>(null);
 
   // Ref to store interval ID for cleanup
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // ── Start timer on mount ──────────────────────────────────────────────────
+  // ── Start / resume timer when enabled ─────────────────────────────────────
   useEffect(() => {
     if (!enabled || !transformerId || !orderId || !stage) return;
 
@@ -50,13 +52,19 @@ export function usePTTimer({
           { withCredentials: true }
         );
         if (res.data.success && !cancelled) {
-          const sTime = new Date(res.data.data.startTime);
+          const sTime = new Date(
+            stage === 'pt_pretest' && res.data.data.lastResumedAt
+              ? res.data.data.lastResumedAt
+              : res.data.data.startTime
+          );
+          const accMs = stage === 'pt_pretest' ? (res.data.data.accumulatedTimeMs || 0) : 0;
           const expMin = res.data.data.expectedMinutes;
           setStartTime(sTime);
+          setAccumulatedTimeMs(accMs);
           setExpectedMinutes(expMin);
           // Initialise timeLeft immediately
           const expectedMs = expMin * 60 * 1000;
-          const elapsed = Date.now() - sTime.getTime();
+          const elapsed = accMs + Math.max(0, Date.now() - sTime.getTime());
           setTimeLeftMs(expectedMs - elapsed);
         }
       } catch (err) {
@@ -80,18 +88,47 @@ export function usePTTimer({
     const expectedMs = expectedMinutes * 60 * 1000;
 
     intervalRef.current = setInterval(() => {
-      const elapsed = Date.now() - startTime.getTime();
+      const elapsed = accumulatedTimeMs + Math.max(0, Date.now() - startTime.getTime());
       setTimeLeftMs(expectedMs - elapsed);
     }, 1000);
 
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
-  }, [startTime, expectedMinutes, enabled]);
+  }, [startTime, accumulatedTimeMs, expectedMinutes, enabled]);
+
+  // ── Pause timer (PT Pretesting Save — preserves cumulative active time) ──
+  const pauseTimer = useCallback(async () => {
+    if (stage !== 'pt_pretest' || !enabled || !transformerId) return;
+
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+
+    try {
+      const res = await axios.post(
+        `${API_BASE}/pause`,
+        { transformerId, stage },
+        { withCredentials: true }
+      );
+      if (res.data?.success && res.data?.data) {
+        const totalAcc = res.data.data.accumulatedTimeMs || 0;
+        const expMin = res.data.data.expectedMinutes;
+        setAccumulatedTimeMs(totalAcc);
+        if (typeof expMin === 'number') {
+          setTimeLeftMs(expMin * 60 * 1000 - totalAcc);
+        }
+      }
+    } catch (err) {
+      console.warn('[usePTTimer] Could not pause timer:', err);
+    }
+  }, [transformerId, stage, enabled]);
 
   // ── End timer (called explicitly by parent on submit/approve) ─────────────
   const endTimer = useCallback(async () => {
-    if (!enabled || !transformerId || !stage) return;
+    if (!transformerId || !stage) return;
+    if (stage !== 'pt_pretest' && !enabled) return;
 
     // Stop the local tick
     if (intervalRef.current) {
@@ -113,5 +150,5 @@ export function usePTTimer({
 
   const isOverdue = timeLeftMs !== null && timeLeftMs < 0;
 
-  return { timeLeftMs, isOverdue, expectedMinutes, endTimer };
+  return { timeLeftMs, isOverdue, expectedMinutes, pauseTimer, endTimer };
 }

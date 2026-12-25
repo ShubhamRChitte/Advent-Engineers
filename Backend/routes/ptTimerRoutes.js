@@ -53,6 +53,23 @@ router.post('/start', isAuthenticated, async (req, res) => {
     // Check for an existing active record — RESUME it
     const existing = await PTTimerModel.findOne({ transformerId, stage, status: 'In Progress' });
     if (existing) {
+      if (stage === 'pt_pretest') {
+        if (!existing.lastResumedAt) {
+          existing.lastResumedAt = existing.startTime || new Date();
+          await existing.save();
+        }
+        return res.status(200).json({
+          success: true,
+          resumed: true,
+          data: {
+            recordId:          existing._id,
+            startTime:         existing.startTime,
+            lastResumedAt:     existing.lastResumedAt,
+            accumulatedTimeMs: existing.accumulatedTimeMs || 0,
+            expectedMinutes:   existing.expectedMinutes
+          }
+        });
+      }
       // Return the original startTime so the frontend countdown continues from where it was
       return res.status(200).json({
         success: true,
@@ -65,11 +82,51 @@ router.post('/start', isAuthenticated, async (req, res) => {
       });
     }
 
+    // For PT Pretesting only: resume a paused timer (or a legacy saved-but-unapproved completed record)
+    if (stage === 'pt_pretest') {
+      let reusable = await PTTimerModel.findOne({ transformerId, stage, status: 'Paused' }).sort({ createdAt: -1 });
+      if (!reusable) {
+        const legacyCompleted = await PTTimerModel.findOne({ transformerId, stage, status: 'Completed' }).sort({ createdAt: -1 });
+        if (legacyCompleted) {
+          const transformer = await TransformerModel.findById(transformerId).select('testHistory.pt_pretest_test.approved').lean();
+          const isApproved = transformer?.testHistory?.pt_pretest_test?.approved === true || transformer?.testHistory?.pt_pretest_test?.approved === 'true';
+          if (!isApproved) {
+            reusable = legacyCompleted;
+          }
+        }
+      }
+
+      if (reusable) {
+        const now = new Date();
+        // Preserve cumulative active time from prior sessions (excluding paused interval)
+        if (reusable.status === 'Completed' && !(reusable.accumulatedTimeMs > 0) && reusable.actualTimeMs > 0) {
+          reusable.accumulatedTimeMs = reusable.actualTimeMs;
+        }
+        reusable.lastResumedAt = now;
+        reusable.endTime = null;
+        reusable.status = 'In Progress';
+        await reusable.save();
+
+        return res.status(200).json({
+          success: true,
+          resumed: true,
+          data: {
+            recordId:          reusable._id,
+            startTime:         reusable.startTime,
+            lastResumedAt:     reusable.lastResumedAt,
+            accumulatedTimeMs: reusable.accumulatedTimeMs || 0,
+            expectedMinutes:   reusable.expectedMinutes
+          }
+        });
+      }
+    }
+
     // No active record — create a fresh one
     const user = req.user;
     const testerName = user.name || user.fullName || 'PT Tester';
     const role = stage === 'pt_pretest' ? 'pt-pretester' : 'pt-tester';
     const expectedMinutes = await getExpectedMinutes(stage);
+    const now = new Date();
 
     const record = await PTTimerModel.create({
       transformerId,
@@ -79,7 +136,9 @@ router.post('/start', isAuthenticated, async (req, res) => {
       testerName,
       role,
       stage,
-      startTime: new Date(),
+      startTime:         now,
+      lastResumedAt:     stage === 'pt_pretest' ? now : undefined,
+      accumulatedTimeMs: 0,
       expectedMinutes,
       status: 'In Progress'
     });
@@ -88,13 +147,65 @@ router.post('/start', isAuthenticated, async (req, res) => {
       success: true,
       resumed: false,
       data: {
-        recordId:        record._id,
-        startTime:       record.startTime,
-        expectedMinutes: record.expectedMinutes
+        recordId:          record._id,
+        startTime:         record.startTime,
+        lastResumedAt:     stage === 'pt_pretest' ? record.lastResumedAt : undefined,
+        accumulatedTimeMs: stage === 'pt_pretest' ? 0 : undefined,
+        expectedMinutes:   record.expectedMinutes
       }
     });
   } catch (err) {
     console.error('[PTTimer] Error starting timer:', err);
+    res.status(500).json({ success: false, message: 'Server error', error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// POST /api/pt-timer/pause
+// PT Pretesting only: pauses an active timer on Save while preserving
+// accumulated active time and original expectedMinutes.
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/pause', isAuthenticated, async (req, res) => {
+  try {
+    const { transformerId, stage } = req.body;
+
+    if (!transformerId || stage !== 'pt_pretest') {
+      return res.status(400).json({ success: false, message: 'transformerId and stage=pt_pretest are required.' });
+    }
+
+    const record = await PTTimerModel.findOne({ transformerId, stage, status: 'In Progress' }).sort({ createdAt: -1 });
+    if (!record) {
+      return res.status(200).json({ success: true, message: 'No active timer to pause. Skipped.' });
+    }
+
+    const now = new Date();
+    const sessionStart = record.lastResumedAt || record.startTime || now;
+    const sessionElapsedMs = Math.max(0, now - new Date(sessionStart));
+    const totalActiveMs = (record.accumulatedTimeMs || 0) + sessionElapsedMs;
+    const expectedMs = (record.expectedMinutes || DEFAULT_LIMITS[stage]) * 60 * 1000;
+    const delayMs = Math.max(0, totalActiveMs - expectedMs);
+
+    record.accumulatedTimeMs = totalActiveMs;
+    record.actualTimeMs      = totalActiveMs;
+    record.delayMs           = delayMs;
+    record.isDelayed         = delayMs > 0;
+    record.endTime           = now;
+    record.lastResumedAt     = null;
+    record.status            = 'Paused';
+    await record.save();
+
+    res.status(200).json({
+      success: true,
+      data: {
+        accumulatedTimeMs: totalActiveMs,
+        actualTimeMs:      totalActiveMs,
+        delayMs,
+        isDelayed:         record.isDelayed,
+        expectedMinutes:   record.expectedMinutes
+      }
+    });
+  } catch (err) {
+    console.error('[PTTimer] Error pausing timer:', err);
     res.status(500).json({ success: false, message: 'Server error', error: err.message });
   }
 });
@@ -112,19 +223,37 @@ router.post('/end', isAuthenticated, async (req, res) => {
       return res.status(400).json({ success: false, message: 'transformerId and stage are required.' });
     }
 
-    // Find the active record
-    const record = await PTTimerModel.findOne({ transformerId, stage, status: 'In Progress' });
+    // PT Pretesting finalizes either an active or paused record using cumulative active time.
+    // PT Final Testing keeps its exact existing behavior (In Progress only).
+    const statusQuery = stage === 'pt_pretest' ? { $in: ['In Progress', 'Paused'] } : 'In Progress';
+    const record = await PTTimerModel.findOne({ transformerId, stage, status: statusQuery }).sort({ createdAt: -1 });
     if (!record) {
       // Silently succeed — timer may not have started (e.g. already-approved unit re-opened)
       return res.status(200).json({ success: true, message: 'No active timer found. Skipped.' });
     }
 
     const endTime = new Date();
-    const actualTimeMs = endTime - new Date(record.startTime);
-    const expectedMs   = (record.expectedMinutes || DEFAULT_LIMITS[stage]) * 60 * 1000;
-    const delayMs      = Math.max(0, actualTimeMs - expectedMs);
+    let actualTimeMs;
+    if (stage === 'pt_pretest') {
+      if (record.status === 'In Progress') {
+        const sessionStart = record.lastResumedAt || record.startTime || endTime;
+        const sessionElapsedMs = Math.max(0, endTime - new Date(sessionStart));
+        actualTimeMs = (record.accumulatedTimeMs || 0) + sessionElapsedMs;
+        record.endTime = endTime;
+      } else {
+        actualTimeMs = record.accumulatedTimeMs || record.actualTimeMs || 0;
+        record.endTime = record.endTime || endTime;
+      }
+      record.accumulatedTimeMs = actualTimeMs;
+      record.lastResumedAt = null;
+    } else {
+      actualTimeMs = endTime - new Date(record.startTime);
+      record.endTime = endTime;
+    }
 
-    record.endTime      = endTime;
+    const expectedMs = (record.expectedMinutes || DEFAULT_LIMITS[stage]) * 60 * 1000;
+    const delayMs    = Math.max(0, actualTimeMs - expectedMs);
+
     record.actualTimeMs = actualTimeMs;
     record.delayMs      = delayMs;
     record.isDelayed    = delayMs > 0;

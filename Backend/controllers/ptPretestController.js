@@ -2,6 +2,130 @@ const { TransformerModel } = require('../models/TransformerModel');
 const { OrderModel } = require('../models/OrderModel');
 const { FailedTransformerModel } = require('../models/FailedTransformerModel');
 const { NotificationModel } = require('../models/NotificationModel');
+const AccuracyLimit = require('../models/AccuracyLimit.cjs');
+
+function parseStrictNumeric(value) {
+  if (value === null || value === undefined) return NaN;
+  const trimmed = String(value).trim();
+  if (!trimmed || trimmed.toUpperCase() === 'N/A') return NaN;
+  const num = Number(trimmed);
+  return Number.isFinite(num) ? num : NaN;
+}
+
+async function getPTPretestLimitsMaps() {
+  const limits = await AccuracyLimit.find({ transformerType: 'PT' }).lean();
+  const meteringLimits = {};
+  const protectionLimits = {};
+
+  limits.forEach(item => {
+    if (item.coreType === 'metering' && Array.isArray(item.limits) && item.limits.length > 0) {
+      meteringLimits[item.accuracyClass] = {
+        ratioLimit: item.limits[0].ratioLimit,
+        phaseLimit: item.limits[0].phaseLimit
+      };
+    } else if (item.coreType === 'protection') {
+      protectionLimits[item.protectionClass] = {
+        ratioLimit: item.maxCurrentError,
+        phaseLimit: item.maxPhaseError
+      };
+    }
+  });
+
+  return { meteringLimits, protectionLimits };
+}
+
+function getExpectedPTCores(order) {
+  const cores = (order && Array.isArray(order.coreDetails) && order.coreDetails.length > 0)
+    ? order.coreDetails
+    : ((order && Array.isArray(order.coreConfigs)) ? order.coreConfigs : []);
+
+  let countMetering = 0;
+  let countProtection = 0;
+  let countPS = 0;
+  const expectedCores = [];
+
+  cores.forEach(core => {
+    const type = typeof core === 'string' ? core : core?.coreType;
+    const acc = typeof core === 'string' ? '' : core?.accuracyClass;
+    const lower = String(type || '').toLowerCase();
+
+    if (lower === 'metering') {
+      countMetering++;
+      const coreId = countMetering > 1 ? `metering${countMetering}` : 'metering';
+      expectedCores.push({ coreId, coreType: 'metering', accuracyClass: acc || order?.accuracyClass || '0.2' });
+    } else if (lower === 'protection') {
+      countProtection++;
+      expectedCores.push({ coreId: `protection${countProtection}`, coreType: 'protection', accuracyClass: acc || '3P' });
+    } else if (lower === 'ps') {
+      countPS++;
+      expectedCores.push({ coreId: `ps${countPS}`, coreType: 'ps', accuracyClass: acc || 'PX' });
+    }
+  });
+
+  return expectedCores;
+}
+
+function validatePTPretestForApproval(transformer, order, meteringLimits, protectionLimits) {
+  const ptTest = transformer?.testHistory?.pt_pretest_test;
+  if (!ptTest || Object.keys(ptTest).length === 0) {
+    return "Transformer doesn't have PT Pretesting data saved.";
+  }
+
+  const preTestingObj = ptTest.preTesting;
+  if (!preTestingObj || typeof preTestingObj !== 'object') {
+    return "No core data found in PT Pretesting section.";
+  }
+
+  const expectedCores = getExpectedPTCores(order);
+  if (expectedCores.length === 0) {
+    return "No PT cores are configured for this order.";
+  }
+
+  const burdens = [
+    { label: '100% Burden', ratioField: 'ratioError100', phaseField: 'phaseError100' },
+    { label: '25% Burden', ratioField: 'ratioError25', phaseField: 'phaseError25' }
+  ];
+
+  for (const core of expectedCores) {
+    const coreData = preTestingObj[core.coreId];
+    if (!coreData || typeof coreData !== 'object') {
+      return `Missing required PT Pretesting readings for ${core.coreId}.`;
+    }
+
+    const isProtection = core.coreType === 'protection';
+    const limitConfig = isProtection
+      ? (protectionLimits[core.accuracyClass && String(core.accuracyClass).includes('6P') ? '6P' : '3P'] || protectionLimits['3P'])
+      : (meteringLimits[core.accuracyClass || '0.5'] || meteringLimits['0.5']);
+
+    if (!limitConfig || typeof limitConfig.ratioLimit !== 'number' || !Number.isFinite(limitConfig.ratioLimit)) {
+      return `Accuracy limits are not configured for ${core.coreId} (${core.accuracyClass}).`;
+    }
+
+    for (const burden of burdens) {
+      const ratioRaw = coreData[burden.ratioField];
+      const phaseRaw = coreData[burden.phaseField];
+      const ratioVal = parseStrictNumeric(ratioRaw);
+      const phaseVal = parseStrictNumeric(phaseRaw);
+
+      if (!Number.isFinite(ratioVal)) {
+        return `Missing or invalid Ratio Error for ${core.coreId} (${burden.label}).`;
+      }
+      if (!Number.isFinite(phaseVal)) {
+        return `Missing or invalid Phase Error for ${core.coreId} (${burden.label}).`;
+      }
+      if (Math.abs(ratioVal) >= limitConfig.ratioLimit) {
+        return `${core.coreId} (${burden.label}): Ratio Error (${ratioRaw}%) exceeds ±${limitConfig.ratioLimit}%.`;
+      }
+      if (limitConfig.phaseLimit !== null && limitConfig.phaseLimit !== undefined && Number.isFinite(limitConfig.phaseLimit)) {
+        if (Math.abs(phaseVal) >= limitConfig.phaseLimit) {
+          return `${core.coreId} (${burden.label}): Phase Error (${phaseRaw}m) exceeds ±${limitConfig.phaseLimit}m.`;
+        }
+      }
+    }
+  }
+
+  return null;
+}
 
 // POST /submit
 // Submit a full PT Test Report for a specific transformer
@@ -70,7 +194,12 @@ exports.approveOrder = async (req, res) => {
   try {
     const { orderId } = req.params;
 
-    // Verify all transformers actually have data
+    // Verify all transformers actually have valid, in-limit PT Pretesting data before approving any unit
+    const order = await OrderModel.findById(orderId).lean();
+    if (!order) {
+       return res.status(404).json({ success: false, message: "Order not found." });
+    }
+
     const allTransformers = await TransformerModel.find({
       $or: [{ orderId: orderId }, { orderId: orderId.toString() }]
     }).lean();
@@ -79,12 +208,15 @@ exports.approveOrder = async (req, res) => {
        return res.status(400).json({ success: false, message: "No transformers found in this order." });
     }
 
-    const allCompleted = allTransformers.every(
-      t => t.testHistory && t.testHistory.pt_pretest_test && Object.keys(t.testHistory.pt_pretest_test).length > 0
-    );
-
-    if (!allCompleted) {
-       return res.status(400).json({ success: false, message: "Cannot approve. Not all transformers have testing data saved." });
+    const { meteringLimits, protectionLimits } = await getPTPretestLimitsMaps();
+    for (const transformer of allTransformers) {
+      const validationError = validatePTPretestForApproval(transformer, order, meteringLimits, protectionLimits);
+      if (validationError) {
+        return res.status(400).json({
+          success: false,
+          message: `Cannot approve ${transformer.uniqueId || 'transformer'}: ${validationError}`
+        });
+      }
     }
 
     // Set approved flag and stage on all transformers in the order
@@ -137,30 +269,18 @@ exports.approveTransformer = async (req, res) => {
       return res.status(404).json({ success: false, message: "Transformer not found." });
     }
 
-    // 2. CHECK: Must have PT Pretesting data
-    if (!transformer.testHistory || !transformer.testHistory.pt_pretest_test || Object.keys(transformer.testHistory.pt_pretest_test).length === 0) {
-      return res.status(400).json({ success: false, message: "Cannot approve. Transformer doesn't have PT Pretesting data saved." });
+    // 2. CHECK: Validate PT Pretesting completeness and acceptable limits
+    const order = await OrderModel.findById(transformer.orderId).lean();
+    if (!order) {
+      return res.status(404).json({ success: false, message: "Order not found." });
     }
 
-    // 3. CHECK: Unified PT report completeness (Check all active cores)
-    const ptTest = transformer.testHistory.pt_pretest_test;
-    const preTestingObj = ptTest.preTesting || {};
-    const coreKeys = Object.keys(preTestingObj).filter(k => k !== 'testedBy' && k !== 'date');
-
-    if (coreKeys.length === 0) {
-      return res.status(400).json({ success: false, message: "Cannot approve. No core data found in PT Pretesting section." });
-    }
-
-    const mandatoryPre = ['ratioError100', 'phaseError100'];
-    const isPreComplete = coreKeys.every(coreKey => {
-      const coreData = preTestingObj[coreKey] || {};
-      return mandatoryPre.every(f => coreData[f] && coreData[f].toString().trim() !== '' && coreData[f].toString() !== 'N/A');
-    });
-
-    if (!isPreComplete) {
-      return res.status(400).json({ 
-        success: false, 
-        message: "Cannot approve. The report is missing required data in one or more PT Pretesting cores." 
+    const { meteringLimits, protectionLimits } = await getPTPretestLimitsMaps();
+    const validationError = validatePTPretestForApproval(transformer, order, meteringLimits, protectionLimits);
+    if (validationError) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot approve. ${validationError}`
       });
     }
 
